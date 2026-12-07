@@ -27,12 +27,26 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-VERSION = "0.1.0"
-APP_DIR = Path(__file__).resolve().parent
-REPO_DIR = APP_DIR.parent
-SCRIPTS = REPO_DIR / "scripts"
-CONFIG = APP_DIR / "config.json"
-RAIZ_POR_DEFECTO = r"C:\Izan\IA\Claude\Musica"
+VERSION = "0.2.0"
+# CONGELADA = empaquetada con PyInstaller (instalador para otros PCs, sin Python ni repo)
+CONGELADA = getattr(sys, "frozen", False)
+if CONGELADA:
+    BASE = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
+    APP_DIR = BASE / "app"
+    SCRIPTS = BASE / "scripts"
+    DATOS = Path(os.environ.get("APPDATA") or Path.home()) / "MixMaster"
+    DATOS.mkdir(parents=True, exist_ok=True)
+    CONFIG = DATOS / "config.json"
+    RAIZ_POR_DEFECTO = str(Path.home() / "Documents" / "MixMaster")
+    PY = [sys.executable]  # el propio .exe ejecuta los scripts (ver escritorio.py)
+else:
+    APP_DIR = Path(__file__).resolve().parent
+    SCRIPTS = APP_DIR.parent / "scripts"
+    DATOS = APP_DIR
+    CONFIG = APP_DIR / "config.json"
+    RAIZ_POR_DEFECTO = r"C:\Izan\IA\Claude\Musica"
+    PY = [sys.executable, "-u"]
+SIN_VENTANA = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # que no parpadeen consolas en Windows
 TIPOS = ("Diagnostico", "Mix")
 PUERTO = int(os.environ.get("MIXMASTER_PUERTO", "8765"))
 
@@ -52,7 +66,11 @@ def leer_config():
 
 def raiz() -> Path:
     r = os.environ.get("MIXMASTER_RAIZ") or leer_config().get("raiz") or RAIZ_POR_DEFECTO
-    return Path(r).expanduser().resolve()
+    p = Path(r).expanduser().resolve()
+    if CONGELADA and r == RAIZ_POR_DEFECTO and not p.exists():
+        for c in ("Diagnostico", "Mix", "Referencias"):
+            (p / c).mkdir(parents=True, exist_ok=True)
+    return p
 
 
 def dentro_de_raiz(ruta: str | Path) -> Path:
@@ -208,7 +226,7 @@ def lanzar(tipo: str, tema: str, cmd: list, al_terminar=None):
         try:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     text=True, encoding="utf-8", errors="replace", env=env,
-                                    cwd=str(SCRIPTS))
+                                    cwd=str(SCRIPTS), creationflags=SIN_VENTANA)
             for linea in proc.stdout:
                 t["log"].append(linea.rstrip("\n"))
                 del t["log"][:-400]
@@ -384,7 +402,7 @@ def analizar(a: Analizar):
     if not wavs:
         raise HTTPException(400, "No hay WAV que analizar en este tema")
     salida = siguiente_carpeta(d, "analisis_salida")
-    cmd = [sys.executable, "-u", str(SCRIPTS / "analiza_mezcla.py"), *map(str, wavs), "--salida", str(salida)]
+    cmd = [*PY, str(SCRIPTS / "analiza_mezcla.py"), *map(str, wavs), "--salida", str(salida)]
     return lanzar("analisis", f"{a.tipo}/{a.nombre}", cmd,
                   al_terminar=lambda: {"carpeta": rel(salida)})
 
@@ -407,7 +425,7 @@ def matchering(m: Master):
     if not ref.is_file():
         raise HTTPException(400, "No encuentro la referencia")
     salida = siguiente_carpeta(d, "master_matchering")
-    cmd = [sys.executable, "-u", str(SCRIPTS / "compara_matchering.py"), str(mezcla), str(ref),
+    cmd = [*PY, str(SCRIPTS / "compara_matchering.py"), str(mezcla), str(ref),
            "--salida", str(salida), "--techo-tp", str(m.techo_tp)]
     return lanzar("matchering", f"{m.tipo}/{m.nombre}", cmd,
                   al_terminar=lambda: {"carpeta": rel(salida)})
@@ -507,7 +525,8 @@ def a_wav(origen: Path, carpeta: Path, nombre: str | None = None) -> Path:
     """Convierte cualquier audio a WAV 24-bit (mismo sample rate) sin tocar el original."""
     destino = ruta_libre(carpeta, nombre_seguro((nombre or origen.stem) + ".wav"))
     r = subprocess.run([ffmpeg(), "-hide_banner", "-loglevel", "error", "-i", str(origen),
-                        "-vn", "-c:a", "pcm_s24le", str(destino)], capture_output=True, text=True)
+                        "-vn", "-c:a", "pcm_s24le", str(destino)], capture_output=True, text=True,
+                       creationflags=SIN_VENTANA)
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip() or "ffmpeg no pudo convertir el archivo")
     return destino
@@ -550,7 +569,7 @@ def enlace(e: Enlace):
     if not re.match(r"^https?://", url):
         raise HTTPException(400, "Pega un enlace que empiece por http:// o https://")
     script = APP_DIR / "descargar.py"
-    cmd = [sys.executable, "-u", str(script), url, str(carpeta), ffmpeg()]
+    cmd = [*PY, str(script), url, str(carpeta), ffmpeg()]
     resultado = {}
 
     def fin():
@@ -563,8 +582,8 @@ PARA_CLAUDE = """# Paquete de diagnóstico — {tema}
 
 Generado por MixMaster el {fecha}. Flujo: DIAGNOSTICO.md (fases 3 y 4).
 
-Claude: lee RESUMEN_COMPLETO.txt y las gráficas, cruza con las notas de Izan
-(su oído manda) y devuelve: diagnóstico en 2-4 frases, máximo 5 ajustes
+Claude: lee RESUMEN_COMPLETO.txt y las gráficas, cruza con las notas del
+productor (su oído manda) y devuelve: diagnóstico en 2-4 frases, máximo 5 ajustes
 concretos en FL Studio priorizados por impacto, qué NO tocar y el siguiente paso.
 
 Contenido:
@@ -593,7 +612,7 @@ def paquete(tipo: str, nombre: str, analisis: str | None = None):
                 contenido.append(f"- {carpeta.name}/{f.name}")
         if (d / "notas.txt").is_file():
             z.write(d / "notas.txt", "notas.txt")
-            contenido.insert(0, "- notas.txt (lo que oye Izan)")
+            contenido.insert(0, "- notas.txt (lo que oye el productor)")
         ms = carpetas_version(d, "master_matchering")
         if ms and (ms[-1] / "COMPARACION.md").is_file():
             z.write(ms[-1] / "COMPARACION.md", f"{ms[-1].name}/COMPARACION.md")

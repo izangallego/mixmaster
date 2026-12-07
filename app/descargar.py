@@ -61,7 +61,8 @@ def main():
               f"{int(info.get('abr') or 0)} kbps). Convirtiendo a WAV...")
         destino = ruta_libre(carpeta, titulo + ".wav")
         r = subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-i", str(bajado),
-                            "-vn", "-c:a", "pcm_s24le", str(destino)], capture_output=True, text=True)
+                            "-vn", "-c:a", "pcm_s24le", str(destino)], capture_output=True, text=True,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if r.returncode != 0:
             sys.exit(f"ffmpeg no pudo convertir: {r.stderr.strip()}")
         print(f"Guardado: {destino.name}")
@@ -74,11 +75,12 @@ if __name__ == "__main__":
     except SystemExit:
         raise
     except Exception as e:
-        if "--reintento" in sys.argv:
+        if "--reintento" in sys.argv or getattr(sys, "frozen", False):
             print(f"No se pudo descargar: {e}")
             sys.exit(1)
         # YouTube cambia a menudo: actualizar el descargador y probar otra vez
         print(f"Primer intento fallido ({e}). Actualizando el descargador y reintentando...")
         subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "yt-dlp"],
                        capture_output=True)
-        sys.exit(subprocess.run([sys.executable, "-u", __file__, *sys.argv[1:], "--reintento"]).returncode)
+        sys.exit(subprocess.run([sys.executable, "-u", __file__, *sys.argv[1:], "--reintento"],
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode)

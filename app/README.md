@@ -30,6 +30,10 @@ Modo navegador (para depurar): `.venv\Scripts\python.exe app\servidor.py` y abre
 
 Rangos: máster −8 a −6 LUFS, True Peak ≤ −1 dBTP, LRA 3–6 LU. Premaster −18 a −12 LUFS, picos −6 a −3 dBFS.
 
+## Instalador para otro PC
+
+`empaquetar\construir.bat` (en el PC de Izan, con `.venv` e Inno Setup 6) genera `dist\MixMaster-Instalador-x.y.z.exe`: lleva Python, librerías y ffmpeg dentro. Quien lo instale no necesita nada más. Sin firma: Windows avisa la primera vez («Más información» → «Ejecutar de todas formas»). En ese PC la carpeta de música por defecto es `Documentos\MixMaster` y los ajustes van en `%APPDATA%\MixMaster`.
+
 ## Reglas
 
 - No borra ni sobrescribe WAV: todo sale en carpetas versionadas nuevas.

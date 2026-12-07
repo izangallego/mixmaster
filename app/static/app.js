@@ -542,7 +542,7 @@ function pVersiones(c, t) {
 }
 
 function pNotas(c, t) {
-  c.innerHTML = `<div class="panel"><h2>Notas de Izan</h2><p class="tenue">Lo que oyes manda: los datos solo localizan la causa. Se guardan en notas.txt y van en el paquete para Claude.</p>
+  c.innerHTML = `<div class="panel"><h2>Tus notas</h2><p class="tenue">Lo que oyes manda: los datos solo localizan la causa. Se guardan en notas.txt y van en el paquete para Claude.</p>
     <textarea id="notas">${esc(t.notas)}</textarea><div class="sep"></div><button class="primario" id="g-notas">Guardar notas</button></div>`;
   $("#g-notas", c).onclick = async () => {
     try { await api(`/api/tema/${encodeURIComponent(t.tipo)}/${encodeURIComponent(t.nombre)}/notas`, { method: "PUT", body: { texto: $("#notas", c).value } }); aviso("Notas guardadas"); }
