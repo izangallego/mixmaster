@@ -19,9 +19,9 @@ Dentro de la carpeta del tema o beat (`Diagnostico\<tema>\` o `Mix\<beat>\`):
 ├── master_ozone\
 │   └── <tema>_master_ozone.wav
 └── master_matchering\          ← lo genera compara_matchering.py
-    ├── <tema>_master_matchering.wav
+    ├── mezcla_premaster_master_matchering.wav
     ├── COMPARACION.md
-    └── para_analizar\
+    └── analisis_salida\        ← gráficas y resúmenes de mezcla, máster y referencia
 ```
 
 Las referencias del género se guardan fuera de los temas (por ejemplo `Musica\Referencias\`) y se listan en `referencias/referencias.md`.
@@ -70,14 +70,17 @@ python compara_matchering.py "<tema>\mezcla_premaster.wav" "C:\...\Referencias\<
 ```
 
 - Masteriza contra la referencia, corrige el True Peak a -1 dBTP (Matchering limita el pico de muestra, no el True Peak) y escribe `COMPARACION.md` con LUFS, LRA, True Peak, pico, RMS y crest factor de mezcla, máster y referencia.
-- Si `analiza_mezcla.py` está en la misma carpeta, genera también las gráficas de los tres.
+- Si `analiza_mezcla.py` está en la misma carpeta, genera también las gráficas y resúmenes de los tres en `master_matchering\analisis_salida\`.
 - La referencia debe ser del mismo subgénero y con un 808 parecido; si no, el resultado puede salir raro.
 
 ---
 
 ## FASE 3 — Comparar y decidir (Izan + Claude)
 
-1. Copiar el máster de Ozone a `master_matchering\para_analizar\` (o a una carpeta común) y ejecutar `analiza_mezcla.py`.
+1. Medir los dos másters y la referencia juntos:
+   ```
+   python analiza_mezcla.py "<tema>\master_ozone\<tema>_master_ozone.wav" "<tema>\master_matchering\mezcla_premaster_master_matchering.wav" "<referencia>.wav" --salida "<tema>\comparacion_masters"
+   ```
 2. **Escuchar a la misma loudness.** Siempre gana el más fuerte si no.
 3. Escuchar en móvil y en cascos baratos: el 808 se tiene que seguir oyendo.
 4. Rangos objetivo para trap: **LUFS -8 a -6**, **True Peak ≤ -1 dBTP**, **LRA 3–6 LU**, crest factor sin desplomarse respecto a la mezcla.

@@ -39,7 +39,7 @@ Los scripts `analiza_mezcla.py` y `comprobar.py` están en la carpeta `scripts/`
    ```
    python analiza_mezcla.py "C:\Izan\IA\Claude\Musica\Diagnostico\<NombreDelTema>"
    ```
-   El script analiza todos los WAV de la carpeta (mezcla + pistas) de una pasada.
+   El script analiza todos los WAV de la carpeta (mezcla + pistas) de una pasada y deja los resultados en `analisis_salida\` dentro de esa misma carpeta (con `--salida` se puede elegir otra).
 2. Recoger de `analisis_salida\`:
    - `RESUMEN_COMPLETO.txt` (números y balance por bandas de cada archivo)
    - Las imágenes: `*_loudness.png`, `*_espectro.png`, `*_espectrograma.png`

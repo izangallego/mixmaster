@@ -8,15 +8,14 @@ Qué hace:
     1. Masteriza MEZCLA contra REFERENCIA con Matchering (WAV 24-bit).
     2. Mide mezcla, máster y referencia: LUFS integrado, LRA, True Peak, pico, RMS y crest factor.
     3. Escribe COMPARACION.md con la tabla y la imprime por pantalla.
-    4. Si encuentra analiza_mezcla.py junto a este script, lo ejecuta sobre la carpeta de salida
-       para generar espectros, espectrogramas y curvas de loudness.
+    4. Si encuentra analiza_mezcla.py junto a este script, lo ejecuta sobre los tres archivos
+       (gráficas y resúmenes en <salida>/analisis_salida/).
 
 No toca los archivos originales: todo se escribe en la carpeta de salida
 (por defecto: <carpeta de la mezcla>/master_matchering/).
 """
 
 import argparse
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -190,16 +189,9 @@ def main():
     if not a.sin_graficas:
         analiza = Path(__file__).resolve().parent / "analiza_mezcla.py"
         if analiza.is_file():
-            # analiza_mezcla.py procesa todos los WAV de una carpeta: se le da una con los tres
-            carpeta = salida / "para_analizar"
-            carpeta.mkdir(exist_ok=True)
-            for nombre, origen in (("1_mezcla.wav", mezcla), ("2_master_matchering.wav", master),
-                                   ("3_referencia.wav", referencia)):
-                destino = carpeta / nombre
-                if not destino.exists():
-                    shutil.copy2(origen, destino)
             print("\nGenerando gráficas con analiza_mezcla.py...")
-            subprocess.run([sys.executable, str(analiza), str(carpeta)], check=False)
+            subprocess.run([sys.executable, str(analiza), str(mezcla), str(master), str(referencia),
+                            "--salida", str(salida / "analisis_salida")], check=False)
         else:
             print("\n(No encuentro analiza_mezcla.py junto a este script: sin gráficas.)")
 
