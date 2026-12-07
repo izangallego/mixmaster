@@ -14,13 +14,14 @@ Por cada archivo saca:
   - Espectro promediado de toda la pista (PNG)
   - Espectrograma frecuencia-vs-tiempo (PNG)
   - Un resumen .txt con los números y un balance por bandas
+  - medidas.json con los números de todos los archivos (lo lee la app)
 
 Todo se guarda en analisis_salida/, junto a lo analizado (dentro de la carpeta
 si se pasa una carpeta; junto al primer archivo si se pasan archivos), salvo
 que se indique otra con --salida.
 """
 
-import sys, os, glob
+import sys, os, glob, json
 import numpy as np
 import soundfile as sf
 import pyloudnorm as pyln
@@ -143,7 +144,24 @@ def analiza(path):
     txt = "\n".join(lines)
     with open(os.path.join(OUT, f"{name}_resumen.txt"), "w", encoding="utf-8") as fp:
         fp.write(txt)
-    return txt
+
+    def num(v):
+        v = float(v)
+        return round(v, 2) if np.isfinite(v) else None
+
+    medidas = {
+        "nombre": name,
+        "archivo": os.path.basename(path),
+        "duracion": num(dur),
+        "sample_rate": int(sr),
+        "lufs": num(lufs_int),
+        "lra": num(lra),
+        "true_peak": num(tp_db),
+        "pico": num(peak_db),
+        "crest": num(crest),
+        "bandas": [{"banda": label, "pct": num(pct)} for label, pct in band_report],
+    }
+    return txt, medidas
 
 def main():
     global OUT
@@ -172,13 +190,17 @@ def main():
     OUT = os.path.abspath(salida)
     os.makedirs(OUT, exist_ok=True)
 
-    all_txt = []
+    all_txt, todas = [], []
     for fpath in files:
         print(f"Analizando: {fpath}")
-        all_txt.append(analiza(fpath))
+        txt, medidas = analiza(fpath)
+        all_txt.append(txt)
+        todas.append(medidas)
     combined = "\n".join(all_txt)
     with open(os.path.join(OUT, "RESUMEN_COMPLETO.txt"), "w", encoding="utf-8") as fp:
         fp.write(combined)
+    with open(os.path.join(OUT, "medidas.json"), "w", encoding="utf-8") as fp:
+        json.dump(todas, fp, ensure_ascii=False, indent=2)
     print("\n" + combined)
     print(f"\nListo. Imágenes y resúmenes en {OUT}")
 

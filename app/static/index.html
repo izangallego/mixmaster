@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MixMaster</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ffb020'/%3E%3Cpath d='M7 22V10M12 22V14M17 22V8M22 22V12M27 22V16' stroke='%230f1115' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+  <aside class="lateral">
+    <a class="marca" href="#/temas">
+      <span class="logo"><i></i><i></i><i></i><i></i><i></i></span>
+      <span>Mix<b>Master</b></span>
+    </a>
+    <nav>
+      <a href="#/temas" data-ruta="temas">Temas</a>
+      <a href="#/referencias" data-ruta="referencias">Referencias</a>
+      <a href="#/exportar" data-ruta="exportar">Checklist de exportación</a>
+      <a href="#/ajustes" data-ruta="ajustes">Ajustes</a>
+    </nav>
+    <div id="trabajos" class="trabajos"></div>
+    <div class="pie">El audio no sale de tu PC</div>
+  </aside>
+  <main id="vista"></main>
+  <div id="visor" class="visor" hidden><img alt=""></div>
+  <div id="aviso" class="aviso" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

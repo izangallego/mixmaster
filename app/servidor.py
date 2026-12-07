@@ -1,0 +1,535 @@
+"""
+MixMaster — app local de mezcla y máster.
+
+Servidor en 127.0.0.1 que reúne los flujos del repo: temas, análisis con
+analiza_mezcla.py, máster con compara_matchering.py, comparación a la misma
+loudness y paquete para Claude. El audio nunca sale del PC.
+
+Arranque:  python app/servidor.py   (o doble clic en iniciar.bat)
+"""
+
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import uuid
+import webbrowser
+import zipfile
+from datetime import datetime
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+VERSION = "0.1.0"
+APP_DIR = Path(__file__).resolve().parent
+REPO_DIR = APP_DIR.parent
+SCRIPTS = REPO_DIR / "scripts"
+CONFIG = APP_DIR / "config.json"
+RAIZ_POR_DEFECTO = r"C:\Izan\IA\Claude\Musica"
+TIPOS = ("Diagnostico", "Mix")
+PUERTO = int(os.environ.get("MIXMASTER_PUERTO", "8765"))
+
+sys.path.insert(0, str(SCRIPTS))
+
+
+# ---------------------------------------------------------------- configuración
+
+def leer_config():
+    if CONFIG.is_file():
+        try:
+            return json.loads(CONFIG.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+    return {}
+
+
+def raiz() -> Path:
+    r = os.environ.get("MIXMASTER_RAIZ") or leer_config().get("raiz") or RAIZ_POR_DEFECTO
+    return Path(r).expanduser().resolve()
+
+
+def dentro_de_raiz(ruta: str | Path) -> Path:
+    """Resuelve una ruta relativa a la raíz y comprueba que no se sale de ella."""
+    base = raiz()
+    p = (base / ruta).resolve()
+    if p != base and base not in p.parents:
+        raise HTTPException(400, "Ruta fuera de la carpeta de música")
+    return p
+
+
+def rel(p: Path) -> str:
+    return p.resolve().relative_to(raiz()).as_posix()
+
+
+NOMBRE_VALIDO = re.compile(r"^[^\\/:*?\"<>|]+$")
+
+
+def carpeta_tema(tipo: str, nombre: str) -> Path:
+    if tipo not in TIPOS:
+        raise HTTPException(400, "Tipo de tema no válido")
+    if not NOMBRE_VALIDO.match(nombre) or nombre in (".", "..") or nombre.strip() != nombre:
+        raise HTTPException(400, "Nombre de tema no válido")
+    return dentro_de_raiz(Path(tipo) / nombre)
+
+
+# ---------------------------------------------------------------- medición
+
+_cache_medidas: dict = {}
+
+
+def medir_archivo(p: Path):
+    clave = (str(p), p.stat().st_mtime)
+    if clave in _cache_medidas:
+        return _cache_medidas[clave]
+    import compara_matchering as cm  # reutiliza la medición del repo
+    import math
+    m = cm.medir(p)
+    out = {
+        "lufs": m["LUFS integrado"], "lra": m["LRA (LU)"], "true_peak": m["True Peak (dBTP)"],
+        "pico": m["Pico (dBFS)"], "rms": m["RMS (dBFS)"], "crest": m["Crest factor (dB)"],
+        "duracion": m["Duración (s)"], "sample_rate": m["Sample rate"],
+    }
+    out = {k: (round(float(v), 2) if v is not None and math.isfinite(float(v)) else None)
+           for k, v in out.items()}
+    _cache_medidas[clave] = out
+    return out
+
+
+def info_wav(p: Path):
+    d = {"nombre": p.name, "ruta": rel(p), "tamano": p.stat().st_size,
+         "modificado": p.stat().st_mtime}
+    try:
+        import soundfile as sf
+        i = sf.info(str(p))
+        d.update(duracion=round(i.duration, 2), sample_rate=i.samplerate,
+                 canales=i.channels, formato=i.subtype)
+    except Exception as e:
+        d["error"] = str(e)
+    return d
+
+
+RE_RESUMEN = {
+    "lufs": r"LUFS integrado\s*:\s*(-?[\d.]+|nan|-inf)",
+    "lra": r"LRA \(rango\)\s*:\s*(-?[\d.]+|nan)",
+    "true_peak": r"True Peak\s*:\s*(-?[\d.]+|-inf)",
+    "pico": r"Pico\s*:\s*(-?[\d.]+|-inf)",
+    "crest": r"Crest factor\s*:\s*(-?[\d.]+|nan|inf)",
+}
+
+
+def _f(v):
+    try:
+        x = float(v)
+        return x if x == x and abs(x) != float("inf") else None
+    except Exception:
+        return None
+
+
+def leer_resumen_txt(txt_path: Path):
+    """Para análisis antiguos sin medidas.json: saca los números del _resumen.txt."""
+    t = txt_path.read_text(encoding="utf-8", errors="replace")
+    d = {"nombre": txt_path.name[: -len("_resumen.txt")], "archivo": None}
+    for k, rx in RE_RESUMEN.items():
+        m = re.search(rx, t)
+        d[k] = _f(m.group(1)) if m else None
+    m = re.search(r"Duración:\s*([\d.]+)s\s+Sample rate:\s*(\d+)", t)
+    d["duracion"] = _f(m.group(1)) if m else None
+    d["sample_rate"] = int(m.group(2)) if m else None
+    bandas = []
+    for m in re.finditer(r"^\s{2}(.+?)\s+(-?[\d.]+)%", t, re.M):
+        bandas.append({"banda": m.group(1).strip(), "pct": _f(m.group(2))})
+    d["bandas"] = bandas
+    return d
+
+
+def leer_analisis(carpeta: Path):
+    mj = carpeta / "medidas.json"
+    if mj.is_file():
+        medidas = json.loads(mj.read_text(encoding="utf-8"))
+    else:
+        medidas = [leer_resumen_txt(p) for p in sorted(carpeta.glob("*_resumen.txt"))]
+    for m in medidas:
+        n = m["nombre"]
+        m["imagenes"] = {
+            k: rel(carpeta / f"{n}_{k}.png")
+            for k in ("loudness", "espectro", "espectrograma")
+            if (carpeta / f"{n}_{k}.png").is_file()
+        }
+    return {
+        "carpeta": rel(carpeta),
+        "nombre": carpeta.name,
+        "fecha": carpeta.stat().st_mtime,
+        "medidas": medidas,
+        "resumen": rel(carpeta / "RESUMEN_COMPLETO.txt") if (carpeta / "RESUMEN_COMPLETO.txt").is_file() else None,
+    }
+
+
+def num_version(nombre: str, prefijo: str):
+    if nombre == prefijo:
+        return 1
+    m = re.fullmatch(re.escape(prefijo) + r"_v(\d+)", nombre)
+    return int(m.group(1)) if m else None
+
+
+def siguiente_carpeta(base: Path, prefijo: str) -> Path:
+    usados = [num_version(p.name, prefijo) for p in base.iterdir() if p.is_dir()] if base.is_dir() else []
+    usados = [u for u in usados if u]
+    n = (max(usados) + 1) if usados else 1
+    return base / f"{prefijo}_v{n}"
+
+
+def carpetas_version(base: Path, prefijo: str):
+    if not base.is_dir():
+        return []
+    out = [(num_version(p.name, prefijo), p) for p in base.iterdir() if p.is_dir()]
+    return [p for n, p in sorted((x for x in out if x[0]), key=lambda x: x[0])]
+
+
+# ---------------------------------------------------------------- trabajos
+
+TRABAJOS: dict = {}
+
+
+def lanzar(tipo: str, tema: str, cmd: list, al_terminar=None):
+    tid = uuid.uuid4().hex[:10]
+    t = {"id": tid, "tipo": tipo, "tema": tema, "estado": "en curso", "log": [],
+         "inicio": time.time(), "fin": None, "resultado": None}
+    TRABAJOS[tid] = t
+
+    def run():
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1", MPLBACKEND="Agg")
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    text=True, encoding="utf-8", errors="replace", env=env,
+                                    cwd=str(SCRIPTS))
+            for linea in proc.stdout:
+                t["log"].append(linea.rstrip("\n"))
+                del t["log"][:-400]
+            code = proc.wait()
+            t["estado"] = "hecho" if code == 0 else "error"
+            if code == 0 and al_terminar:
+                t["resultado"] = al_terminar()
+        except Exception as e:
+            t["log"].append(f"ERROR: {e}")
+            t["estado"] = "error"
+        t["fin"] = time.time()
+
+    threading.Thread(target=run, daemon=True).start()
+    return t
+
+
+# ---------------------------------------------------------------- API
+
+app = FastAPI(title="MixMaster", version=VERSION)
+
+
+@app.get("/api/estado")
+def estado():
+    r = raiz()
+    deps = {}
+    for mod in ("numpy", "scipy", "matplotlib", "soundfile", "pyloudnorm", "matchering"):
+        try:
+            __import__(mod)
+            deps[mod] = True
+        except Exception:
+            deps[mod] = False
+    return {
+        "version": VERSION,
+        "raiz": str(r),
+        "existe": r.is_dir(),
+        "carpetas": {c: (r / c).is_dir() for c in (*TIPOS, "Referencias")},
+        "dependencias": deps,
+        "windows": os.name == "nt",
+    }
+
+
+class Config(BaseModel):
+    raiz: str
+
+
+@app.post("/api/config")
+def guardar_config(c: Config):
+    p = Path(c.raiz).expanduser()
+    if not p.is_dir():
+        raise HTTPException(400, f"No existe la carpeta {p}")
+    cfg = leer_config()
+    cfg["raiz"] = str(p.resolve())
+    CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    return estado()
+
+
+@app.post("/api/preparar")
+def preparar():
+    r = raiz()
+    if not r.is_dir():
+        raise HTTPException(400, f"No existe la carpeta {r}")
+    for c in (*TIPOS, "Referencias"):
+        (r / c).mkdir(exist_ok=True)
+    return estado()
+
+
+def resumen_tema(tipo: str, d: Path):
+    wavs = list(d.glob("*.wav"))
+    analisis = carpetas_version(d, "analisis_salida")
+    masters = carpetas_version(d, "master_matchering")
+    fechas = [p.stat().st_mtime for p in [d, *wavs, *analisis, *masters]]
+    return {"tipo": tipo, "nombre": d.name, "wavs": len(wavs), "analisis": len(analisis),
+            "masters": len(masters), "notas": (d / "notas.txt").is_file(),
+            "modificado": max(fechas)}
+
+
+@app.get("/api/temas")
+def temas():
+    r = raiz()
+    out = []
+    for tipo in TIPOS:
+        base = r / tipo
+        if base.is_dir():
+            out += [resumen_tema(tipo, d) for d in base.iterdir() if d.is_dir() and not d.name.startswith(".")]
+    out.sort(key=lambda x: -x["modificado"])
+    return out
+
+
+class NuevoTema(BaseModel):
+    tipo: str
+    nombre: str
+
+
+NOTAS_PLANTILLA = """Notas de {nombre} ({fecha})
+
+Qué oigo (turbio, sin pegada, la voz se pierde, chirría...):
+-
+
+En qué parte del tema (intro, verso, estribillo, drop):
+-
+
+Referencia que quiero que se parezca:
+-
+"""
+
+
+@app.post("/api/temas")
+def crear_tema(t: NuevoTema):
+    d = carpeta_tema(t.tipo, t.nombre)
+    if d.exists():
+        raise HTTPException(409, "Ya existe un tema con ese nombre")
+    d.mkdir(parents=True)
+    (d / "notas.txt").write_text(
+        NOTAS_PLANTILLA.format(nombre=t.nombre, fecha=datetime.now().strftime("%d/%m/%Y")),
+        encoding="utf-8")
+    return resumen_tema(t.tipo, d)
+
+
+@app.get("/api/tema/{tipo}/{nombre}")
+def tema(tipo: str, nombre: str):
+    d = carpeta_tema(tipo, nombre)
+    if not d.is_dir():
+        raise HTTPException(404, "No existe el tema")
+    analisis = [leer_analisis(p) for p in carpetas_version(d, "analisis_salida")]
+    masters = []
+    for p in carpetas_version(d, "master_matchering"):
+        comp = p / "COMPARACION.md"
+        sub = p / "analisis_salida"
+        masters.append({
+            "carpeta": rel(p), "nombre": p.name, "fecha": p.stat().st_mtime,
+            "wavs": [info_wav(w) for w in sorted(p.glob("*.wav"))],
+            "comparacion": comp.read_text(encoding="utf-8") if comp.is_file() else None,
+            "analisis": leer_analisis(sub) if sub.is_dir() else None,
+        })
+    notas = d / "notas.txt"
+    otros = sorted(x.name for x in d.iterdir()
+                   if x.is_file() and x.suffix.lower() not in (".wav", ".txt"))
+    return {
+        "tipo": tipo, "nombre": nombre, "carpeta": rel(d),
+        "wavs": [info_wav(w) for w in sorted(d.glob("*.wav"))],
+        "otros": otros,
+        "notas": notas.read_text(encoding="utf-8", errors="replace") if notas.is_file() else "",
+        "analisis": analisis,
+        "masters": masters,
+    }
+
+
+class Notas(BaseModel):
+    texto: str
+
+
+@app.put("/api/tema/{tipo}/{nombre}/notas")
+def guardar_notas(tipo: str, nombre: str, n: Notas):
+    d = carpeta_tema(tipo, nombre)
+    if not d.is_dir():
+        raise HTTPException(404, "No existe el tema")
+    (d / "notas.txt").write_text(n.texto, encoding="utf-8")
+    return {"ok": True}
+
+
+class Analizar(BaseModel):
+    tipo: str
+    nombre: str
+    archivos: list[str] | None = None  # nombres de WAV del tema; vacío = todos
+
+
+@app.post("/api/analizar")
+def analizar(a: Analizar):
+    d = carpeta_tema(a.tipo, a.nombre)
+    wavs = sorted(d.glob("*.wav"))
+    if a.archivos:
+        wavs = [w for w in wavs if w.name in set(a.archivos)]
+    if not wavs:
+        raise HTTPException(400, "No hay WAV que analizar en este tema")
+    salida = siguiente_carpeta(d, "analisis_salida")
+    cmd = [sys.executable, "-u", str(SCRIPTS / "analiza_mezcla.py"), *map(str, wavs), "--salida", str(salida)]
+    return lanzar("analisis", f"{a.tipo}/{a.nombre}", cmd,
+                  al_terminar=lambda: {"carpeta": rel(salida)})
+
+
+class Master(BaseModel):
+    tipo: str
+    nombre: str
+    mezcla: str          # nombre del WAV dentro del tema
+    referencia: str      # ruta relativa a la raíz (normalmente Referencias/x.wav)
+    techo_tp: float = -1.0
+
+
+@app.post("/api/matchering")
+def matchering(m: Master):
+    d = carpeta_tema(m.tipo, m.nombre)
+    mezcla = d / m.mezcla
+    ref = dentro_de_raiz(m.referencia)
+    if mezcla.parent != d or not mezcla.is_file():
+        raise HTTPException(400, "No encuentro la mezcla en el tema")
+    if not ref.is_file():
+        raise HTTPException(400, "No encuentro la referencia")
+    salida = siguiente_carpeta(d, "master_matchering")
+    cmd = [sys.executable, "-u", str(SCRIPTS / "compara_matchering.py"), str(mezcla), str(ref),
+           "--salida", str(salida), "--techo-tp", str(m.techo_tp)]
+    return lanzar("matchering", f"{m.tipo}/{m.nombre}", cmd,
+                  al_terminar=lambda: {"carpeta": rel(salida)})
+
+
+@app.get("/api/trabajos/{tid}")
+def trabajo(tid: str):
+    if tid not in TRABAJOS:
+        raise HTTPException(404, "No existe ese trabajo")
+    return TRABAJOS[tid]
+
+
+@app.get("/api/trabajos")
+def trabajos():
+    return sorted(({k: v for k, v in t.items() if k != "log"} for t in TRABAJOS.values()),
+                  key=lambda t: -t["inicio"])
+
+
+@app.get("/api/referencias")
+def referencias():
+    base = raiz() / "Referencias"
+    if not base.is_dir():
+        return []
+    return [info_wav(w) for w in sorted(base.rglob("*.wav"))]
+
+
+@app.get("/api/medir")
+def medir(ruta: str):
+    p = dentro_de_raiz(ruta)
+    if not p.is_file() or p.suffix.lower() != ".wav":
+        raise HTTPException(400, "No es un WAV")
+    return {"ruta": rel(p), **medir_archivo(p)}
+
+
+@app.get("/api/archivo")
+def archivo(ruta: str):
+    p = dentro_de_raiz(ruta)
+    if not p.is_file():
+        raise HTTPException(404, "No existe")
+    return FileResponse(str(p))
+
+
+class Ruta(BaseModel):
+    ruta: str
+
+
+@app.post("/api/abrir")
+def abrir(r: Ruta):
+    """Abre una carpeta del tema en el Explorador de Windows."""
+    p = dentro_de_raiz(r.ruta)
+    if os.name != "nt":
+        raise HTTPException(400, "Solo disponible en Windows")
+    os.startfile(str(p if p.is_dir() else p.parent))  # type: ignore[attr-defined]
+    return {"ok": True}
+
+
+PARA_CLAUDE = """# Paquete de diagnóstico — {tema}
+
+Generado por MixMaster el {fecha}. Flujo: DIAGNOSTICO.md (fases 3 y 4).
+
+Claude: lee RESUMEN_COMPLETO.txt y las gráficas, cruza con las notas de Izan
+(su oído manda) y devuelve: diagnóstico en 2-4 frases, máximo 5 ajustes
+concretos en FL Studio priorizados por impacto, qué NO tocar y el siguiente paso.
+
+Contenido:
+{contenido}
+"""
+
+
+@app.get("/api/paquete/{tipo}/{nombre}")
+def paquete(tipo: str, nombre: str, analisis: str | None = None):
+    d = carpeta_tema(tipo, nombre)
+    versiones = carpetas_version(d, "analisis_salida")
+    if analisis:
+        carpeta = dentro_de_raiz(analisis)
+        if carpeta.parent != d:
+            raise HTTPException(400, "Ese análisis no es de este tema")
+    elif versiones:
+        carpeta = versiones[-1]
+    else:
+        raise HTTPException(400, "Analiza el tema antes de preparar el paquete")
+    buf = io.BytesIO()
+    contenido = []
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(carpeta.iterdir()):
+            if f.suffix.lower() in (".txt", ".png", ".json"):
+                z.write(f, f"{carpeta.name}/{f.name}")
+                contenido.append(f"- {carpeta.name}/{f.name}")
+        if (d / "notas.txt").is_file():
+            z.write(d / "notas.txt", "notas.txt")
+            contenido.insert(0, "- notas.txt (lo que oye Izan)")
+        ms = carpetas_version(d, "master_matchering")
+        if ms and (ms[-1] / "COMPARACION.md").is_file():
+            z.write(ms[-1] / "COMPARACION.md", f"{ms[-1].name}/COMPARACION.md")
+            contenido.append(f"- {ms[-1].name}/COMPARACION.md")
+        z.writestr("PARA_CLAUDE.md", PARA_CLAUDE.format(
+            tema=nombre, fecha=datetime.now().strftime("%d/%m/%Y %H:%M"),
+            contenido="\n".join(contenido)))
+    buf.seek(0)
+    archivo_zip = f"{nombre}_{carpeta.name}_para_claude.zip"
+    return StreamingResponse(buf, media_type="application/zip", headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{_url(archivo_zip)}"})
+
+
+def _url(s):
+    from urllib.parse import quote
+    return quote(s)
+
+
+@app.exception_handler(HTTPException)
+def error_http(_, exc: HTTPException):
+    return JSONResponse({"error": exc.detail}, status_code=exc.status_code)
+
+
+app.mount("/", StaticFiles(directory=str(APP_DIR / "static"), html=True), name="static")
+
+
+if __name__ == "__main__":
+    import uvicorn
+    url = f"http://127.0.0.1:{PUERTO}"
+    print(f"MixMaster {VERSION} en {url}  (Ctrl+C para cerrar)")
+    print(f"Carpeta de música: {raiz()}")
+    if "--sin-navegador" not in sys.argv:
+        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+    uvicorn.run(app, host="127.0.0.1", port=PUERTO, log_level="warning")

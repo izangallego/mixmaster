@@ -13,6 +13,7 @@ Este repo es la **fuente de verdad** del código y de los flujos del proyecto. E
 ## Estructura
 
 ```
+app/          app de escritorio (MixMaster.bat la abre)
 scripts/      analiza_mezcla.py, comprobar.py, compara_matchering.py, requirements.txt
 flujos/       INSTRUCCIONES_PROYECTO.md, DIAGNOSTICO.md, MEZCLA_BEATS_IA.md, MASTER.md
 presets/fl/     plantillas de mixer y cadenas de canal (.fst)
@@ -20,7 +21,11 @@ presets/ozone/  presets de Ozone 12 que funcionan
 referencias/  referencias.md: temas de referencia por subgénero (sin audio)
 ```
 
-## Instalación (Windows)
+## App de escritorio
+
+Doble clic en `MixMaster.bat`: instala lo necesario la primera vez, deja un acceso directo en el escritorio y abre la app (temas, análisis, máster con Matchering, comparación a la misma loudness y paquete para Claude). Detalle en [`app/README.md`](app/README.md).
+
+## Instalación (Windows, solo scripts)
 
 ```
 pip install -r scripts\requirements.txt

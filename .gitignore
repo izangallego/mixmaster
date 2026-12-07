@@ -34,3 +34,7 @@ desktop.ini
 
 # Claves
 .env
+
+# App (ajustes locales)
+app/config.json
+app/error.log

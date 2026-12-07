@@ -1,0 +1,67 @@
+"""
+MixMaster en ventana propia (app de escritorio).
+
+Arranca el servidor local en un puerto libre y lo muestra en una ventana de
+Windows (WebView2, el motor de Edge) en vez del navegador. Al cerrar la
+ventana se cierra todo.
+
+Uso:  .venv\\Scripts\\pythonw.exe app\\escritorio.py   (lo hace el acceso directo)
+"""
+
+import socket
+import sys
+import threading
+import time
+from pathlib import Path
+
+APP_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(APP_DIR))
+
+
+def puerto_libre():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def esperar(puerto, segundos=20):
+    fin = time.time() + segundos
+    while time.time() < fin:
+        try:
+            with socket.create_connection(("127.0.0.1", puerto), timeout=0.3):
+                return True
+        except OSError:
+            time.sleep(0.1)
+    return False
+
+
+def main():
+    import uvicorn
+    import webview
+    from servidor import app
+
+    puerto = puerto_libre()
+    servidor = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=puerto, log_level="warning"))
+    threading.Thread(target=servidor.run, daemon=True).start()
+    if not esperar(puerto):
+        raise SystemExit("No arrancó el servidor local")
+
+    webview.settings["ALLOW_DOWNLOADS"] = True  # paquete para Claude (.zip)
+    webview.create_window(
+        "MixMaster", f"http://127.0.0.1:{puerto}/",
+        width=1360, height=900, min_size=(900, 600),
+        background_color="#0d0f13", text_select=True,
+    )
+    icono = APP_DIR / "mixmaster.ico"
+    webview.start(icon=str(icono) if icono.is_file() else None)
+    servidor.should_exit = True
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        # pythonw no tiene consola: dejar el error donde Izan (o Claude) lo pueda leer
+        import traceback
+        (APP_DIR / "error.log").write_text(traceback.format_exc(), encoding="utf-8")
+        raise
