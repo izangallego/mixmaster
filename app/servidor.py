@@ -22,7 +22,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -462,6 +462,101 @@ def abrir(r: Ruta):
         raise HTTPException(400, "Solo disponible en Windows")
     os.startfile(str(p if p.is_dir() else p.parent))  # type: ignore[attr-defined]
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- añadir audio
+
+EXT_AUDIO = {".wav", ".mp3", ".flac", ".aif", ".aiff", ".m4a", ".ogg", ".opus", ".aac", ".wma", ".webm", ".mp4"}
+
+
+def carpeta_destino(destino: str) -> Path:
+    """Solo se puede añadir audio a Referencias o a la carpeta de un tema."""
+    partes = Path(destino).parts
+    if partes == ("Referencias",):
+        d = dentro_de_raiz("Referencias")
+        d.mkdir(exist_ok=True)
+        return d
+    if len(partes) == 2 and partes[0] in TIPOS:
+        d = carpeta_tema(partes[0], partes[1])
+        if d.is_dir():
+            return d
+    raise HTTPException(400, "Destino no válido")
+
+
+def nombre_seguro(nombre: str) -> str:
+    n = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", Path(nombre).name).strip(" .")
+    return n or "audio"
+
+
+def ruta_libre(carpeta: Path, nombre: str) -> Path:
+    """Nunca sobrescribe: si existe, añade (2), (3)..."""
+    p = carpeta / nombre
+    n = 2
+    while p.exists():
+        p = carpeta / f"{Path(nombre).stem} ({n}){Path(nombre).suffix}"
+        n += 1
+    return p
+
+
+def ffmpeg():
+    import imageio_ffmpeg
+    return imageio_ffmpeg.get_ffmpeg_exe()
+
+
+def a_wav(origen: Path, carpeta: Path, nombre: str | None = None) -> Path:
+    """Convierte cualquier audio a WAV 24-bit (mismo sample rate) sin tocar el original."""
+    destino = ruta_libre(carpeta, nombre_seguro((nombre or origen.stem) + ".wav"))
+    r = subprocess.run([ffmpeg(), "-hide_banner", "-loglevel", "error", "-i", str(origen),
+                        "-vn", "-c:a", "pcm_s24le", str(destino)], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.strip() or "ffmpeg no pudo convertir el archivo")
+    return destino
+
+
+@app.post("/api/subir")
+def subir(destino: str, archivos: list[UploadFile] = File(...)):
+    import shutil
+    carpeta = carpeta_destino(destino)
+    hechos, avisos = [], []
+    for f in archivos:
+        ext = Path(f.filename or "").suffix.lower()
+        if ext not in EXT_AUDIO:
+            avisos.append(f"{f.filename}: no es un archivo de audio")
+            continue
+        guardado = ruta_libre(carpeta, nombre_seguro(f.filename))
+        with open(guardado, "wb") as out:
+            shutil.copyfileobj(f.file, out, 1024 * 1024)
+        hechos.append(guardado.name)
+        if ext != ".wav":
+            try:
+                wav = a_wav(guardado, carpeta)
+                hechos.append(wav.name)
+                avisos.append(f"{guardado.name} convertido a {wav.name} (al venir comprimido, "
+                              "sirve de referencia pero no como premaster)")
+            except Exception as e:
+                avisos.append(f"{guardado.name}: no se pudo convertir a WAV ({e})")
+    return {"guardados": hechos, "avisos": avisos}
+
+
+class Enlace(BaseModel):
+    destino: str
+    url: str
+
+
+@app.post("/api/enlace")
+def enlace(e: Enlace):
+    carpeta = carpeta_destino(e.destino)
+    url = e.url.strip()
+    if not re.match(r"^https?://", url):
+        raise HTTPException(400, "Pega un enlace que empiece por http:// o https://")
+    script = APP_DIR / "descargar.py"
+    cmd = [sys.executable, "-u", str(script), url, str(carpeta), ffmpeg()]
+    resultado = {}
+
+    def fin():
+        return {"carpeta": rel(carpeta), **resultado}
+    t = lanzar("descarga", rel(carpeta), cmd, al_terminar=fin)
+    return t
 
 
 PARA_CLAUDE = """# Paquete de diagnóstico — {tema}
