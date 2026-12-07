@@ -356,7 +356,7 @@ async function pMaster(c, t) {
       <h2>Masterizar con Matchering</h2>
       <p class="tenue">Segunda opinión gratis frente a Ozone 12. Iguala curva, RMS, picos y anchura a la referencia y baja el True Peak al techo. Se guarda en master_matchering_vN, sin tocar tu premaster.</p>
       ${t.wavs.length ? `<div class="fila" style="align-items:flex-end">
-        <label>Premaster (sin limitador)<select id="m-mezcla">${t.wavs.map(w => `<option ${w === premaster ? "selected" : ""}>${esc(w.nombre)}</option>`).join("")}</select></label>
+        <label>Premaster (sin limitador)<select id="m-mezcla">${t.wavs.map(w => `<option value="${esc(w.nombre)}" ${w === premaster ? "selected" : ""}>${esc(w.nombre)}</option>`).join("")}</select></label>
         <label>Referencia${refs.length ? `<select id="m-ref">${refs.map(r => `<option value="${esc(r.ruta)}" ${r.ruta === refGuardada ? "selected" : ""}>${esc(r.ruta.replace(/^Referencias\//, ""))}</option>`).join("")}</select>` : `<a class="boton" href="#/referencias">+ Añadir referencia</a>`}</label>
         <label>Techo True Peak<input id="m-tp" type="number" step="0.1" value="-1.0" style="width:90px"></label>
         <button class="primario" id="m-lanzar" ${refs.length && !tr ? "" : "disabled"}>Masterizar</button>
