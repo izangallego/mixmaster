@@ -1,0 +1,36 @@
+# Audio: nunca al repo
+*.wav
+*.WAV
+*.flac
+*.mp3
+*.aif
+*.aiff
+*.m4a
+*.ogg
+
+# Proyectos de FL (cambian enteros y dependen de samples locales)
+*.flp
+Backup/
+
+# Salidas de los scripts y carpetas de trabajo
+analisis_salida*/
+master_matchering*/
+master_ozone*/
+para_analizar/
+Diagnostico/
+Mix/
+Referencias/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Sistema
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Claves
+.env
