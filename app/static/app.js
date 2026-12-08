@@ -71,7 +71,7 @@ const RANGOS = {
     lra: { min: 3, max: 6, txt: "3–6 LU" },
   },
   mezcla: {
-    lufs: { min: -18, max: -12, txt: "-18 a -12 LUFS" },
+    lufs: { min: -22, max: -12, txt: "-18 a -12 LUFS aprox." },
     pico: { min: -6, max: -3, txt: "-6 a -3 dBFS" },
     true_peak: { max: -1, txt: "≤ -1 dBTP (si no, lleva limitador)" },
   },
@@ -106,12 +106,12 @@ const METRICAS = [
 function tarjetasMedidas(m, rol) {
   return `<div class="medidas">` + METRICAS.map(([k, nom, ud]) => {
     const [clase, txt] = evalua(rol, k, m[k]);
-    return `<div class="medida ${clase}"><div class="k">${nom}</div><div class="v">${fmt(m[k])}<small>${ud}</small></div><div class="r">${txt || "&nbsp;"}</div></div>`;
+    return `<div class="medida ${clase}" title="${esc(AYUDA[k] || "")}"><div class="k">${nom} <span class="ayuda">?</span></div><div class="v">${fmt(m[k])}<small>${ud}</small></div><div class="r">${txt || "&nbsp;"}</div></div>`;
   }).join("") + `</div>`;
 }
 
-function bloqueArchivo(m) {
-  const rol = adivinarRol(m.nombre);
+function bloqueArchivo(m, t) {
+  const rol = rolDe(m.nombre, t);
   const max = Math.max(...(m.bandas || []).map(b => b.pct || 0), 1);
   return `<div class="panel archivo">
     <div class="archivo-cab">
@@ -119,6 +119,7 @@ function bloqueArchivo(m) {
       <span class="etiqueta rol" data-nombre="${esc(m.nombre)}" title="Cambiar con qué rangos se evalúa">${ROLES[rol]} ↻</span>
       <span class="tenue mono">${duracion(m.duracion)} · ${m.sample_rate ? m.sample_rate / 1000 + " kHz" : ""}</span>
     </div>
+    ${listaVeredicto(veredicto(m, rol))}
     ${tarjetasMedidas(m, rol)}
     ${(m.bandas || []).length ? `<div class="bandas">${m.bandas.map(b => `
       <div class="banda"><span class="tenue">${esc(b.banda)}</span><span class="b"><i style="width:${(100 * (b.pct || 0)) / max}%"></i></span><span class="mono n">${fmt(b.pct)}%</span></div>`).join("")}</div>` : ""}
@@ -229,116 +230,432 @@ function activarAnadir(raizEl, alTerminar) {
   });
 }
 
-// ------------------------------------------------------------ vistas
+// ------------------------------------------------------------ ayudas en lenguaje normal
+
+const AYUDA = {
+  lufs: "Volumen que percibe el oído en todo el tema. Un máster de trap comercial suele ir entre -8 y -6 LUFS. Un premaster, mucho más bajo (-18 a -12).",
+  true_peak: "El pico real que queda al convertir a MP3 o al subirlo a Spotify. Si pasa de -1, puede distorsionar.",
+  lra: "Cuánto cambia el volumen entre las partes flojas y las fuertes. En trap suele estar entre 3 y 6.",
+  pico: "La muestra más alta del archivo. En un premaster conviene que quede entre -6 y -3 para dejar margen al máster.",
+  crest: "Diferencia entre los picos y el volumen medio. Cuanto más bajo, más aplastado. Si cae mucho del premaster al máster, se pierde pegada.",
+};
+
+const STEM = /(808|bombo|kick|hat|caja|snare|clap|voz|vocal|vox|adlib|bajo|bass|melod|synth|sinte|pad|perc|fx|guitar|piano|keys|stem)/i;
+const sinWav = n => n.replace(/\.wav$/i, "");
+
+// Qué archivo del tema es el premaster: el que elija el usuario, el que se llame «mezcla/premaster/mix»
+// o, si no, el primero que no parezca una pista suelta.
+function elegirPremaster(t) {
+  const guardado = localStorage.getItem("pre:" + t.carpeta);
+  return t.wavs.find(w => w.nombre === guardado)
+    || t.wavs.find(w => adivinarRol(sinWav(w.nombre)) === "mezcla")
+    || t.wavs.find(w => !STEM.test(w.nombre) && adivinarRol(sinWav(w.nombre)) !== "master")
+    || t.wavs[0];
+}
+
+function rolDe(nombre, t) {
+  const n = nombre.toLowerCase();
+  if (rolesElegidos[n]) return rolesElegidos[n];
+  if (t) {
+    const pre = elegirPremaster(t);
+    if (pre && sinWav(pre.nombre).toLowerCase() === n) return "mezcla";
+  }
+  return adivinarRol(nombre);
+}
+
+// Lista de frases [nivel, texto] que explican unas medidas sin tecnicismos
+function veredicto(m, rol) {
+  const out = [];
+  if (!m) return out;
+  if (rol === "mezcla") {
+    if ((m.true_peak ?? -99) > -1 || (m.pico ?? -99) > -1) {
+      out.push(["mal", `Llega casi a 0 dB (pico ${fmt(m.pico)} dB): parece que lleva el limitador del master puesto. Quítalo en FL y vuelve a exportar. Si no, el máster saldrá flojo.`]);
+    } else if ((m.pico ?? -99) > -3) {
+      out.push(["ojo", `Tiene poco margen (pico ${fmt(m.pico)} dB). Lo ideal es que los picos queden entre -6 y -3.`]);
+    }
+    if ((m.lufs ?? -99) > -12 && !out.length) out.push(["ojo", `Está bastante alto para un premaster (${fmt(m.lufs)} LUFS). Baja el master de FL unos dB antes de exportar.`]);
+    if (!out.length) out.push(["ok", `Buen premaster: tiene margen (pico ${fmt(m.pico)} dB) y no parece limitado. Listo para masterizar.`]);
+  } else if (rol === "master") {
+    if (m.lufs != null) {
+      if (m.lufs < -8.5) out.push(["ojo", `Se queda flojo (${fmt(m.lufs)} LUFS): sonará más bajo que otros temas de trap. Lo normal es -8 a -6.`]);
+      else if (m.lufs > -5.5) out.push(["ojo", `Muy alto (${fmt(m.lufs)} LUFS): puede sonar aplastado. Lo normal es -8 a -6.`]);
+      else out.push(["ok", `Volumen comercial de trap (${fmt(m.lufs)} LUFS).`]);
+    }
+    if ((m.true_peak ?? -99) > -1) out.push(["mal", `Los picos pasan de -1 dBTP (${fmt(m.true_peak)}): puede distorsionar al subirlo a plataformas.`]);
+    else if (m.true_peak != null) out.push(["ok", `Picos seguros para Spotify y YouTube (${fmt(m.true_peak)} dBTP).`]);
+  }
+  return out;
+}
+
+function listaVeredicto(v) {
+  if (!v.length) return "";
+  const ico = { ok: "✓", ojo: "!", mal: "✕" };
+  return `<ul class="veredicto">${v.map(([n, t]) => `<li class="${n}"><span>${ico[n]}</span>${esc(t)}</li>`).join("")}</ul>`;
+}
+
+// Resultado de un máster de Matchering explicado: compara mezcla, máster y referencia
+function veredictoMaster(m) {
+  const med = m.analisis?.medidas || [];
+  const master = med.find(x => /_master_matchering/i.test(x.nombre));
+  if (!master) return [];
+  const mezcla = med.find(x => master.nombre.startsWith(x.nombre) && x !== master);
+  const ref = med.find(x => x !== master && x !== mezcla);
+  const out = veredicto(master, "master");
+  if (ref && master.lufs != null && ref.lufs != null) {
+    const d = master.lufs - ref.lufs;
+    if (Math.abs(d) <= 1) out.unshift(["ok", `Ha llegado al volumen de la referencia (${fmt(d)} LU de diferencia).`]);
+    else out.unshift(["ojo", `Se queda ${fmt(Math.abs(d))} LU ${d < 0 ? "por debajo" : "por encima"} de la referencia.`]);
+  }
+  if (mezcla && ((mezcla.true_peak ?? -99) > -1 || (mezcla.pico ?? -99) > -1)) {
+    out.push(["mal", "Motivo probable: el premaster ya venía limitado y Matchering no tiene margen. Exporta sin el limitador del master y vuelve a masterizar."]);
+  }
+  if (mezcla && master.crest != null && mezcla.crest != null && mezcla.crest - master.crest > 6) {
+    out.push(["ojo", `Pierde bastante pegada (el crest factor baja ${fmt(mezcla.crest - master.crest)} dB). Escúchalo a la misma loudness antes de darlo por bueno.`]);
+  }
+  return out;
+}
+
+// ------------------------------------------------------------ inicio
 
 async function vistaTemas() {
   const temas = await api("/api/temas");
+  const progreso = t => t.tipo === "Mix"
+    ? [t.wavs > 0, t.analisis > 0, t.masters > 0].filter(Boolean).length / 3
+    : [t.wavs > 0, t.analisis > 0].filter(Boolean).length / 2;
+  const estadoTxt = t => !t.wavs ? "Falta subir el audio" : !t.analisis ? "Falta analizar"
+    : t.tipo === "Mix" && !t.masters ? "Listo para masterizar" : t.tipo === "Mix" ? "Masterizado" : "Analizado";
   vista.innerHTML = `
-    <div class="cabecera">
-      <h1>Temas</h1>
-      <span class="tenue">${esc(ESTADO.raiz)}</span>
-      <div class="acciones">
-        <select id="nt-tipo"><option value="Mix">Mix (mezcla y máster)</option><option value="Diagnostico">Diagnóstico</option></select>
-        <input id="nt-nombre" placeholder="Nombre del tema o beat">
-        <button class="primario" id="nt-crear">Nuevo tema</button>
+    <div class="hero">
+      <div>
+        <h1>Hola 👋</h1>
+        <p>Sube tu tema, analízalo y masterízalo contra una referencia. Cada tema te guía paso a paso.</p>
       </div>
     </div>
+    <div class="nuevo">
+      <button class="opcion" data-tipo="Mix"><b>Masterizar un tema</b><span>Sube el premaster de FL, elige una referencia y saca el máster.</span></button>
+      <button class="opcion" data-tipo="Diagnostico"><b>Revisar una mezcla</b><span>Analiza la mezcla y pide a Claude hasta 5 ajustes concretos para FL.</span></button>
+    </div>
+    <div class="panel" id="nt" hidden>
+      <h2 id="nt-titulo"></h2>
+      <div class="fila" style="margin-top:10px">
+        <input id="nt-nombre" placeholder="Nombre del tema o beat" style="flex:1;min-width:240px">
+        <button class="primario" id="nt-crear">Crear y seguir</button>
+        <button id="nt-cancelar">Cancelar</button>
+      </div>
+    </div>
+    <div class="fila" style="margin:26px 0 12px"><h2>Mis temas</h2><span class="tenue">${temas.length}</span></div>
     ${temas.length ? `<div class="rejilla">${temas.map(t => `
       <a class="panel tema" href="#/tema/${encodeURIComponent(t.tipo)}/${encodeURIComponent(t.nombre)}">
-        <span class="etiqueta ${t.tipo === "Mix" ? "mix" : "diag"}">${t.tipo === "Mix" ? "Mix" : "Diagnóstico"}</span>
+        <span class="etiqueta ${t.tipo === "Mix" ? "mix" : "diag"}">${t.tipo === "Mix" ? "Máster" : "Revisión de mezcla"}</span>
         <h3>${esc(t.nombre)}</h3>
-        <div class="contadores"><span><b>${t.wavs}</b> WAV</span><span><b>${t.analisis}</b> análisis</span><span><b>${t.masters}</b> másters</span></div>
-        <div class="tenue" style="font-size:12px;margin-top:8px">Último cambio ${fecha(t.modificado)}</div>
+        <div class="progreso"><i style="width:${Math.round(progreso(t) * 100)}%"></i></div>
+        <div class="contadores"><span>${estadoTxt(t)}</span><span class="tenue">${fecha(t.modificado)}</span></div>
       </a>`).join("")}</div>`
-      : `<div class="panel vacio"><h2>Aún no hay temas</h2>Crea uno arriba y exporta desde FL Studio a su carpeta (premaster sin limitador, WAV 24-bit).</div>`}`;
-  $("#nt-crear").onclick = async () => {
+      : `<div class="panel vacio"><h2>Aún no hay temas</h2>Empieza con uno de los dos botones de arriba.</div>`}`;
+  let tipo = "Mix";
+  vista.querySelectorAll(".opcion").forEach(b => (b.onclick = () => {
+    tipo = b.dataset.tipo;
+    vista.querySelectorAll(".opcion").forEach(x => x.classList.toggle("activa", x === b));
+    $("#nt").hidden = false;
+    $("#nt-titulo").textContent = tipo === "Mix" ? "¿Cómo se llama el tema que vas a masterizar?" : "¿Cómo se llama la mezcla que quieres revisar?";
+    $("#nt-nombre").focus();
+  }));
+  $("#nt-cancelar").onclick = () => { $("#nt").hidden = true; vista.querySelectorAll(".opcion").forEach(x => x.classList.remove("activa")); };
+  const crear = async () => {
     const nombre = $("#nt-nombre").value.trim();
     if (!nombre) return aviso("Ponle nombre al tema", true);
     try {
-      const t = await api("/api/temas", { method: "POST", body: { tipo: $("#nt-tipo").value, nombre } });
+      const t = await api("/api/temas", { method: "POST", body: { tipo, nombre } });
       location.hash = `#/tema/${encodeURIComponent(t.tipo)}/${encodeURIComponent(t.nombre)}`;
     } catch (e) { aviso(e.message, true); }
   };
+  $("#nt-crear").onclick = crear;
+  $("#nt-nombre").onkeydown = e => { if (e.key === "Enter") crear(); };
 }
 
-let pestanaTema = "resumen";
+// ------------------------------------------------------------ tema
+
+let pestanaTema = "guia";
 
 async function vistaTema(tipo, nombre) {
   const t = await api(`/api/tema/${encodeURIComponent(tipo)}/${encodeURIComponent(nombre)}`);
-  const ultimo = t.analisis.at(-1);
-  const pestanas = [["resumen", "Resumen"], ["analisis", `Análisis (${t.analisis.length})`], ["master", `Máster (${t.masters.length})`],
-    ["comparar", "Comparar"], ["versiones", "Versiones"], ["notas", "Notas"]];
+  t.refs = await api("/api/referencias").catch(() => []);
+  const pestanas = [["guia", "Paso a paso"], ["archivos", `Archivos (${t.wavs.length})`], ["analisis", `Análisis (${t.analisis.length})`],
+    ...(tipo === "Mix" ? [["master", `Másters (${t.masters.length})`]] : []), ["comparar", "Comparar"], ["versiones", "Versiones"], ["notas", "Notas"]];
+  if (!pestanas.some(([k]) => k === pestanaTema)) pestanaTema = "guia";
   vista.innerHTML = `
     <div class="cabecera">
-      <a href="#/temas" class="tenue" style="text-decoration:none">← Temas</a>
+      <a href="#/temas" class="tenue" style="text-decoration:none">← Mis temas</a>
       <h1>${esc(t.nombre)}</h1>
-      <span class="etiqueta ${tipo === "Mix" ? "mix" : "diag"}">${tipo === "Mix" ? "Mix" : "Diagnóstico"}</span>
+      <span class="etiqueta ${tipo === "Mix" ? "mix" : "diag"}">${tipo === "Mix" ? "Máster" : "Revisión de mezcla"}</span>
       <div class="acciones">
-        <button id="anadir">+ Añadir audio</button>
-        ${ESTADO.puede_abrir ? `<button id="abrir">Abrir carpeta</button>` : ""}
-        <a class="boton" href="/api/paquete/${encodeURIComponent(tipo)}/${encodeURIComponent(nombre)}" ${ultimo ? "" : 'style="pointer-events:none;opacity:.5"'}>Paquete para Claude</a>
-        <button class="primario" id="analizar" ${t.wavs.length ? "" : "disabled"}>Analizar</button>
+        ${ESTADO.puede_abrir ? `<button id="abrir" title="Abre la carpeta del tema en tu ordenador">Abrir carpeta</button>` : ""}
       </div>
     </div>
-    <div id="caja-anadir" ${t.wavs.length && !vistaTema.anadir ? "hidden" : ""}>${panelAnadir(t.carpeta, "Añadir audio al tema",
-      "Tu premaster o mezcla exportada de FL (mejor WAV 24-bit sin limitador), stems o un máster de Ozone para comparar. Nunca se sobrescribe nada: si el nombre existe, se guarda como «(2)».")}</div>
     <div class="pestanas">${pestanas.map(([k, n]) => `<button data-p="${k}" class="${k === pestanaTema ? "activa" : ""}">${n}</button>`).join("")}</div>
     <div id="contenido"></div>`;
   vista.querySelectorAll(".pestanas button").forEach(b => (b.onclick = () => { pestanaTema = b.dataset.p; vistaTema(tipo, nombre); }));
-  $("#anadir").onclick = () => { vistaTema.anadir = !vistaTema.anadir; $("#caja-anadir").hidden = !$("#caja-anadir").hidden; };
-  activarAnadir(vista, () => vistaTema(tipo, nombre));
   if ($("#abrir")) $("#abrir").onclick = () => api("/api/abrir", { method: "POST", body: { ruta: t.carpeta } }).catch(e => aviso(e.message, true));
-  $("#analizar").onclick = async () => {
-    try {
-      const tr = await api("/api/analizar", { method: "POST", body: { tipo, nombre } });
-      pestanaTema = "analisis";
-      vigilar(tr, () => vistaTema(tipo, nombre));
-      vistaTema(tipo, nombre);
-    } catch (e) { aviso(e.message, true); }
-  };
   const c = $("#contenido");
-  ({ resumen: pResumen, analisis: pAnalisis, master: pMaster, comparar: pComparar, versiones: pVersiones, notas: pNotas })[pestanaTema](c, t);
+  ({ guia: pGuia, archivos: pArchivos, analisis: pAnalisis, master: pMaster, comparar: pComparar, versiones: pVersiones, notas: pNotas })[pestanaTema](c, t);
 }
+
+const recargar = t => () => vistaTema(t.tipo, t.nombre);
 
 function trabajoEnCurso(t, tipo) {
   return [...vigilados.values()].map(v => v.t).find(x => x.tema === `${t.tipo}/${t.nombre}` && x.tipo === tipo && x.estado === "en curso");
 }
 
-function pResumen(c, t) {
-  const ultimo = t.analisis.at(-1);
-  const principal = ultimo?.medidas.find(m => adivinarRol(m.nombre) !== "pista") || ultimo?.medidas[0];
+async function lanzarAnalisis(t) {
+  try {
+    const tr = await api("/api/analizar", { method: "POST", body: { tipo: t.tipo, nombre: t.nombre } });
+    vigilar(tr, recargar(t));
+    recargar(t)();
+  } catch (e) { aviso(e.message, true); }
+}
+
+function ultimoAnalisisDe(t, wav) {
+  for (const a of t.analisis.slice().reverse()) {
+    const m = a.medidas.find(x => x.nombre === sinWav(wav.nombre));
+    if (m) return { a, m };
+  }
+  return null;
+}
+
+function refElegida(t) {
+  const r = localStorage.getItem("ref:" + t.carpeta);
+  const usada = (t.masters.at(-1)?.analisis?.medidas || []).map(m => m.nombre);
+  return t.refs.find(x => x.ruta === r) || (t.refs.length === 1 ? t.refs[0] : null)
+    || t.refs.find(x => usada.includes(sinWav(x.nombre)));
+}
+
+function notasEscritas(t) {
+  return t.notas.split("\n").some(l => /^-\s*\S/.test(l)) || (t.notas.trim() && !t.notas.includes("Qué oigo"));
+}
+
+// Pasos del flujo de cada tipo de tema
+function pasos(t) {
+  const pre = elegirPremaster(t);
+  const analizado = pre && ultimoAnalisisDe(t, pre);
+  const analisisAlDia = analizado && analizado.a.fecha >= pre.modificado - 1;
+  if (t.tipo === "Mix") {
+    return [
+      { id: "subir", titulo: "Sube el premaster", hecho: !!pre, resumen: pre ? pre.nombre : "Tu mezcla exportada de FL" },
+      { id: "analizar", titulo: "Analízalo", hecho: !!analisisAlDia, resumen: analisisAlDia ? "Analizado" : "Comprueba que está bien exportado" },
+      { id: "referencia", titulo: "Elige referencia", hecho: !!refElegida(t), resumen: refElegida(t) ? sinWav(refElegida(t).nombre) : "El sonido que quieres conseguir" },
+      { id: "masterizar", titulo: "Masteriza", hecho: t.masters.length > 0, resumen: t.masters.length ? `${t.masters.length} máster(s)` : "Matchering, en 1–2 minutos" },
+      { id: "comparar", titulo: "Escucha y compara", hecho: !!localStorage.getItem("cmp:" + t.carpeta), resumen: "Al mismo volumen, sin trampas" },
+    ];
+  }
+  return [
+    { id: "subir", titulo: "Sube la mezcla", hecho: !!pre, resumen: pre ? pre.nombre : "Mezcla y pistas sospechosas" },
+    { id: "notas", titulo: "Escribe lo que oyes", hecho: notasEscritas(t), resumen: "Tu oído manda" },
+    { id: "analizar", titulo: "Analízala", hecho: !!analisisAlDia, resumen: analisisAlDia ? "Analizada" : "Números y gráficas" },
+    { id: "claude", titulo: "Pide ajustes a Claude", hecho: !!localStorage.getItem("paq:" + t.carpeta), resumen: "Hasta 5 ajustes para FL" },
+    { id: "repetir", titulo: "Aplica y repite", hecho: t.analisis.length > 1, resumen: "Compara versiones" },
+  ];
+}
+
+function pGuia(c, t) {
+  const ps = pasos(t);
+  const actual = ps.find(p => !p.hecho) || ps.at(-1);
+  const sel = ps.find(p => p.id === c.dataset.paso) || actual;
+  c.innerHTML = `
+    <div class="pasos">${ps.map((p, i) => `
+      <button class="paso ${p.hecho ? "hecho" : ""} ${p === actual ? "actual" : ""} ${p === sel ? "sel" : ""}" data-paso="${p.id}">
+        <span class="num">${p.hecho ? "✓" : i + 1}</span>
+        <span class="txt"><b>${p.titulo}</b><small>${esc(p.resumen)}</small></span>
+      </button>`).join("")}</div>
+    <div id="paso"></div>`;
+  c.querySelectorAll(".paso").forEach(b => (b.onclick = () => { c.dataset.paso = b.dataset.paso; pGuia(c, t); }));
+  const caja = $("#paso", c);
+  const siguiente = () => {
+    const i = ps.indexOf(sel);
+    return ps[i + 1] ? `<button class="enlace-sig" data-ir="${ps[i + 1].id}">Siguiente: ${ps[i + 1].titulo} →</button>` : "";
+  };
+  const html = PASOS[sel.id](t, caja);
+  if (typeof html === "string") caja.innerHTML = `<div class="panel paso-detalle">${html}<div class="pie-paso">${sel.hecho ? siguiente() : ""}</div></div>`;
+  caja.querySelectorAll("[data-ir]").forEach(b => (b.onclick = () => { c.dataset.paso = b.dataset.ir; pGuia(c, t); }));
+  PASOS_ACTIVAR[sel.id]?.(caja, t, c);
+}
+
+const PASOS = {
+  subir: t => {
+    const pre = elegirPremaster(t);
+    const mix = t.tipo === "Mix";
+    return `
+      <h2>${mix ? "1. Sube el premaster" : "1. Sube la mezcla"}</h2>
+      <p>${mix ? "El premaster es tu mezcla terminada, exportada de FL Studio <b>sin el limitador del master</b>. Así el máster tiene margen para sonar fuerte sin aplastarse."
+        : "Sube la mezcla completa. Si alguna pista te da problemas (la voz, el 808…), súbela también por separado: así se ve qué choca con qué."}</p>
+      <ul class="consejos">
+        <li>Quita el limitador (o Maximus) del master de FL. Deja el compresor suave y la EQ.</li>
+        <li>Que los picos queden entre -6 y -3 dB en el medidor de FL.</li>
+        <li>Exporta en WAV de 24 bits. Archivo › Exportar › WAV.</li>
+      </ul>
+      ${panelAnadir(t.carpeta, "Añadir audio", "Arrastra aquí el archivo o elígelo. También vale un enlace. Nunca se sobrescribe nada.")}
+      ${t.wavs.length > 1 ? `<label class="eleccion">¿Cuál es ${mix ? "el premaster" : "la mezcla completa"}?
+        <select id="g-pre">${t.wavs.map(w => `<option value="${esc(w.nombre)}" ${w === pre ? "selected" : ""}>${esc(w.nombre)}</option>`).join("")}</select></label>` : ""}
+      ${pre ? `<p class="hecho-txt">✓ ${mix ? "Premaster" : "Mezcla"}: <b>${esc(pre.nombre)}</b> · ${duracion(pre.duracion)} · ${pre.sample_rate ? pre.sample_rate / 1000 + " kHz" : ""} ${esc(pre.formato || "")}</p>` : ""}`;
+  },
+  analizar: t => {
+    const pre = elegirPremaster(t);
+    const tr = trabajoEnCurso(t, "analisis");
+    const r = pre && ultimoAnalisisDe(t, pre);
+    const rol = t.tipo === "Mix" ? "mezcla" : rolDe(sinWav(pre?.nombre || ""), t);
+    return `
+      <h2>${t.tipo === "Mix" ? "2. Analiza el premaster" : "3. Analiza la mezcla"}</h2>
+      <p>La app mide el volumen, los picos, la dinámica y el reparto de graves, medios y agudos. ${t.tipo === "Mix" ? "Sirve para comprobar que el premaster está bien exportado antes de masterizar." : "Con esos datos, Claude localiza la causa de lo que oyes."}</p>
+      ${!pre ? `<p class="tenue">Primero sube el audio.</p>` : tr ? `<p>Analizando… tarda unos segundos por archivo.</p><pre class="log" data-log="${tr.id}">${esc(tr.log.join("\n"))}</pre>`
+        : `<button class="primario grande" id="g-analizar">${r ? "Analizar otra vez" : "Analizar"}</button>`}
+      ${r ? `<h3 style="margin-top:20px">Qué dice el análisis de «${esc(pre.nombre)}»</h3>
+        ${listaVeredicto(veredicto(r.m, rol))}
+        ${tarjetasMedidas(r.m, rol)}
+        <p class="tenue" style="margin-top:10px">Gráficas y detalle en la pestaña <a href="#" data-pestana="analisis">Análisis</a>.</p>` : ""}`;
+  },
+  referencia: t => {
+    const elegida = refElegida(t);
+    return `
+      <h2>3. Elige una referencia</h2>
+      <p>Una referencia es un tema ya publicado que suena como quieres que suene el tuyo. Matchering copia su color (graves, brillo, anchura) y su volumen. Elige uno del mismo estilo y con un tempo y una instrumentación parecidos.</p>
+      ${t.refs.length ? `<div class="refs">${t.refs.map(r => `
+        <label class="ref ${r === elegida ? "activa" : ""}"><input type="radio" name="ref" value="${esc(r.ruta)}" ${r === elegida ? "checked" : ""}>
+          <span><b>${esc(sinWav(r.nombre))}</b><small>${duracion(r.duracion)}</small></span></label>`).join("")}</div>` : ""}
+      <details class="mas" ${t.refs.length ? "" : "open"}><summary>+ Añadir una referencia nueva</summary>
+        ${panelAnadir("Referencias", "Añadir referencia", "Mejor en WAV o FLAC. Un enlace de YouTube vale para orientarse, pero llega comprimido.")}
+      </details>`;
+  },
+  masterizar: t => {
+    const pre = elegirPremaster(t);
+    const ref = refElegida(t);
+    const tr = trabajoEnCurso(t, "matchering");
+    const r = pre && ultimoAnalisisDe(t, pre);
+    const limitado = r && ((r.m.true_peak ?? -99) > -1 || (r.m.pico ?? -99) > -1);
+    const ultimo = t.masters.at(-1);
+    return `
+      <h2>4. Masteriza</h2>
+      <p>Matchering iguala tu premaster a la referencia: mismo color, mismo volumen y picos seguros para plataformas. Tarda 1–2 minutos. Cada máster se guarda aparte; tu premaster no se toca.</p>
+      <div class="resumen-master">
+        <div><small>Premaster</small><b>${pre ? esc(pre.nombre) : "—"}</b></div>
+        <div><small>Referencia</small><b>${ref ? esc(ref.nombre) : "—"}</b></div>
+      </div>
+      ${limitado ? `<div class="alerta">${listaVeredicto([veredicto(r.m, "mezcla")[0]])}<span class="tenue">Puedes masterizar igualmente, pero el resultado saldrá más flojo que la referencia.</span></div>` : ""}
+      ${!pre ? `<p class="tenue">Falta el premaster (paso 1).</p>` : !ref ? `<p class="tenue">Falta elegir la referencia (paso 3).</p>`
+        : tr ? `<p>Masterizando… no cierres la app.</p><pre class="log" data-log="${tr.id}">${esc(tr.log.join("\n"))}</pre>`
+        : `<button class="primario grande" id="g-master">${t.masters.length ? "Masterizar otra vez" : "Masterizar"}</button>
+           <details class="mas"><summary>Opciones avanzadas</summary><label>Techo de picos (dBTP)<input id="g-tp" type="number" step="0.1" value="-1.0" style="width:90px"></label>
+           <p class="tenue">-1 es lo seguro para Spotify, Apple Music y YouTube.</p></details>`}
+      ${ultimo ? `<h3 style="margin-top:20px">Resultado de ${esc(ultimo.nombre.replace("master_matchering_", "máster "))}</h3>
+        ${listaVeredicto(veredictoMaster(ultimo))}
+        ${ultimo.wavs.map(w => `<audio controls preload="none" src="${archivoUrl(w.ruta)}"></audio>`).join("")}
+        <p class="tenue">Tabla completa y gráficas en la pestaña <a href="#" data-pestana="master">Másters</a>.</p>` : ""}`;
+  },
+  comparar: t => `
+      <h2>5. Escucha y compara</h2>
+      <p>El oído engaña: lo que suena más fuerte siempre parece mejor. Aquí escuchas premaster, máster y referencia <b>al mismo volumen</b> y cambias entre ellos sin cortes con las teclas 1, 2 y 3.</p>
+      <ul class="consejos">
+        <li>Fíjate en el 808 y el bombo: ¿siguen pegando en el máster?</li>
+        <li>¿La voz se entiende igual o mejor que en el premaster?</li>
+        <li>Pruébalo también en el móvil y en cascos baratos.</li>
+      </ul>
+      <button class="primario grande" data-pestana="comparar">Abrir el comparador</button>`,
+  notas: t => `
+      <h2>2. Escribe lo que oyes</h2>
+      <p>Tu oído manda: los números solo sirven para encontrar la causa. Describe con tus palabras qué no te gusta y en qué parte del tema (verso, estribillo, drop).</p>
+      <p class="tenue">Ejemplos: «la voz se pierde en el estribillo», «el 808 retumba», «suena turbio», «los hats chirrían».</p>
+      <textarea id="g-notas">${esc(t.notas)}</textarea><div class="sep"></div>
+      <button class="primario" id="g-guardar-notas">Guardar notas</button>`,
+  claude: t => `
+      <h2>4. Pide ajustes a Claude</h2>
+      <p>Descarga el paquete (números, gráficas y tus notas) y pásaselo a Claude en el chat. Te devolverá un diagnóstico corto y hasta 5 ajustes concretos para FL: qué pista, qué plugin, qué valor y qué escuchar para comprobarlo.</p>
+      ${t.analisis.length ? `<a class="boton primario grande" id="g-paquete" href="/api/paquete/${encodeURIComponent(t.tipo)}/${encodeURIComponent(t.nombre)}">Descargar paquete para Claude</a>`
+        : `<p class="tenue">Primero analiza la mezcla (paso 3).</p>`}`,
+  repetir: t => `
+      <h2>5. Aplica los ajustes y repite</h2>
+      <p>Aplica los ajustes en FL, vuelve a exportar la mezcla con el mismo nombre (se guardará como «(2)») y analiza otra vez. En <a href="#" data-pestana="versiones">Versiones</a> verás qué ha mejorado entre una ronda y otra.</p>
+      <p class="tenue">Cuando la mezcla te convenza, crea un tema de «Masterizar» y súbela como premaster.</p>
+      ${panelAnadir(t.carpeta, "Subir la nueva versión", "Arrastra aquí la mezcla re-exportada.")}`,
+};
+
+const PASOS_ACTIVAR = {
+  subir: (caja, t) => {
+    activarAnadir(caja, recargar(t));
+    const s = $("#g-pre", caja);
+    if (s) s.onchange = () => { localStorage.setItem("pre:" + t.carpeta, s.value); recargar(t)(); };
+  },
+  analizar: (caja, t) => { const b = $("#g-analizar", caja); if (b) b.onclick = () => lanzarAnalisis(t); },
+  referencia: (caja, t) => {
+    caja.querySelectorAll("input[name=ref]").forEach(i => (i.onchange = () => { localStorage.setItem("ref:" + t.carpeta, i.value); recargar(t)(); }));
+    activarAnadir(caja, recargar(t));
+  },
+  masterizar: (caja, t) => {
+    const b = $("#g-master", caja);
+    if (b) b.onclick = async () => {
+      const ref = refElegida(t);
+      localStorage.setItem("ref:" + t.carpeta, ref.ruta);
+      try {
+        const tr = await api("/api/matchering", { method: "POST", body: { tipo: t.tipo, nombre: t.nombre, mezcla: elegirPremaster(t).nombre, referencia: ref.ruta, techo_tp: parseFloat($("#g-tp", caja)?.value || "-1") } });
+        vigilar(tr, recargar(t));
+        recargar(t)();
+      } catch (e) { aviso(e.message, true); }
+    };
+  },
+  notas: (caja, t) => {
+    $("#g-guardar-notas", caja).onclick = async () => {
+      try {
+        await api(`/api/tema/${encodeURIComponent(t.tipo)}/${encodeURIComponent(t.nombre)}/notas`, { method: "PUT", body: { texto: $("#g-notas", caja).value } });
+        aviso("Notas guardadas"); recargar(t)();
+      } catch (e) { aviso(e.message, true); }
+    };
+  },
+  claude: (caja, t) => { const a = $("#g-paquete", caja); if (a) a.onclick = () => { localStorage.setItem("paq:" + t.carpeta, "1"); setTimeout(recargar(t), 800); }; },
+  repetir: (caja, t) => activarAnadir(caja, recargar(t)),
+};
+
+document.addEventListener("click", e => {
+  const p = e.target.closest("[data-pestana]");
+  if (!p) return;
+  e.preventDefault();
+  pestanaTema = p.dataset.pestana;
+  router();
+});
+
+function pArchivos(c, t) {
+  const pre = elegirPremaster(t);
   c.innerHTML = `
     <div class="panel">
       <h2>Archivos del tema</h2>
-      ${t.wavs.length ? `<table><tr><th>Archivo</th><th>Rol</th><th class="n">Duración</th><th class="n">Formato</th><th class="n">Tamaño</th></tr>
-        ${t.wavs.map(w => `<tr><td>${esc(w.nombre)}</td><td><span class="etiqueta rol" data-nombre="${esc(w.nombre.replace(/\.wav$/i, ""))}">${ROLES[adivinarRol(w.nombre.replace(/\.wav$/i, ""))]} ↻</span></td>
-          <td class="n">${duracion(w.duracion)}</td><td class="n">${w.sample_rate ? w.sample_rate / 1000 + " kHz" : ""} ${esc(w.formato || "")}</td><td class="n">${mb(w.tamano)}</td></tr>`).join("")}</table>`
-      : `<div class="vacio">Exporta desde FL Studio a la carpeta del tema:<br><span class="mono">${esc(ESTADO.raiz)}\\${esc(t.carpeta.replaceAll("/", "\\"))}</span></div>`}
+      <p class="tenue">Pulsa en el tipo de cada archivo para cambiarlo: así la app sabe con qué valores compararlo.</p>
+      ${t.wavs.length ? `<table><tr><th>Archivo</th><th>Tipo</th><th class="n">Duración</th><th class="n">Formato</th><th class="n">Tamaño</th><th></th></tr>
+        ${t.wavs.map(w => `<tr><td>${esc(w.nombre)}${w === pre ? ` <span class="etiqueta mix">${t.tipo === "Mix" ? "premaster" : "mezcla"}</span>` : ""}</td>
+          <td><span class="etiqueta rol" data-nombre="${esc(sinWav(w.nombre))}">${ROLES[rolDe(sinWav(w.nombre), t)]} ↻</span></td>
+          <td class="n">${duracion(w.duracion)}</td><td class="n">${w.sample_rate ? w.sample_rate / 1000 + " kHz" : ""} ${esc(w.formato || "")}</td><td class="n">${mb(w.tamano)}</td>
+          <td><audio controls preload="none" src="${archivoUrl(w.ruta)}" style="height:30px"></audio></td></tr>`).join("")}</table>`
+      : `<div class="vacio">Todavía no hay audio.</div>`}
       ${t.otros.length ? `<p class="tenue">Otros archivos: ${t.otros.map(esc).join(", ")}</p>` : ""}
     </div>
-    ${principal ? `<div class="panel"><div class="fila"><h2>Último análisis · ${esc(principal.nombre)}</h2><span class="tenue">${esc(ultimo.nombre)} · ${fecha(ultimo.fecha)}</span></div><div class="sep"></div>${tarjetasMedidas(principal, adivinarRol(principal.nombre))}</div>` : ""}
-    <div class="panel"><h2>Siguiente paso</h2><p class="tenue">${siguientePaso(t)}</p></div>`;
-}
-
-function siguientePaso(t) {
-  if (!t.wavs.length) return "Exporta la mezcla (y las pistas sospechosas) desde FL Studio a la carpeta del tema. Repasa antes el checklist de exportación.";
-  if (!t.analisis.length) return "Pulsa «Analizar» para medir loudness, picos, dinámica y balance por bandas.";
-  if (t.tipo === "Diagnostico") return "Rellena las notas con lo que oyes y descarga el «Paquete para Claude» para el diagnóstico (máximo 5 ajustes por ronda). Tras aplicar ajustes, re-exporta y vuelve a analizar: la app guarda cada ronda como una versión nueva.";
-  if (!t.masters.length) return "Cuando des la mezcla por buena, ve a la pestaña Máster y lanza Matchering contra una referencia del subgénero.";
-  return "Compara el máster con la referencia en la pestaña Comparar, siempre a la misma loudness, y escucha en móvil y cascos baratos.";
+    ${panelAnadir(t.carpeta, "Añadir audio", "Premaster, pistas sueltas o un máster de Ozone para comparar. Si el nombre ya existe, se guarda como «(2)».")}`;
+  activarAnadir(c, recargar(t));
 }
 
 function pAnalisis(c, t) {
   const tr = trabajoEnCurso(t, "analisis");
-  if (!t.analisis.length && !tr) { c.innerHTML = `<div class="panel vacio"><h2>Sin análisis todavía</h2>Pulsa «Analizar». Cada análisis se guarda en una carpeta nueva (analisis_salida_v1, v2…) y nunca se sobrescribe.</div>`; return; }
+  if (!t.analisis.length && !tr) {
+    c.innerHTML = `<div class="panel vacio"><h2>Sin análisis todavía</h2><p>Mide volumen, picos, dinámica y reparto de frecuencias de cada archivo del tema.</p>
+      <button class="primario" id="a-lanzar" ${t.wavs.length ? "" : "disabled"}>Analizar</button></div>`;
+    $("#a-lanzar", c).onclick = () => lanzarAnalisis(t);
+    return;
+  }
   const sel = c.dataset.sel && t.analisis.find(a => a.carpeta === c.dataset.sel) ? c.dataset.sel : t.analisis.at(-1)?.carpeta;
   const a = t.analisis.find(x => x.carpeta === sel);
   c.innerHTML = `
     ${tr ? `<div class="panel"><h2>Analizando…</h2><pre class="log" data-log="${tr.id}">${esc(tr.log.join("\n"))}</pre></div>` : ""}
-    ${a ? `<div class="fila"><select id="ver">${t.analisis.map(x => `<option value="${esc(x.carpeta)}" ${x.carpeta === sel ? "selected" : ""}>${esc(x.nombre)} · ${fecha(x.fecha)}</option>`).join("")}</select>
-      ${a.resumen ? `<button id="ver-resumen">Ver RESUMEN_COMPLETO.txt</button>` : ""}</div><pre class="log" id="resumen-txt" hidden></pre>
-      ${a.medidas.map(bloqueArchivo).join("")}` : ""}`;
+    ${a ? `<div class="fila"><select id="ver">${t.analisis.map(x => `<option value="${esc(x.carpeta)}" ${x.carpeta === sel ? "selected" : ""}>${esc(x.nombre.replace("analisis_salida_", "Análisis "))} · ${fecha(x.fecha)}</option>`).join("")}</select>
+      <button id="a-lanzar">Analizar otra vez</button>
+      ${a.resumen ? `<button id="ver-resumen">Ver texto completo</button>` : ""}</div><pre class="log" id="resumen-txt" hidden></pre>
+      ${a.medidas.map(m => bloqueArchivo(m, t)).join("")}
+      ${glosario()}` : ""}`;
   if ($("#ver", c)) $("#ver", c).onchange = e => { c.dataset.sel = e.target.value; pAnalisis(c, t); };
+  if ($("#a-lanzar", c)) $("#a-lanzar", c).onclick = () => lanzarAnalisis(t);
   if ($("#ver-resumen", c)) $("#ver-resumen", c).onclick = async () => {
     const pre = $("#resumen-txt", c);
     if (pre.hidden) pre.textContent = await fetch(archivoUrl(a.resumen)).then(r => r.text());
@@ -346,40 +663,26 @@ function pAnalisis(c, t) {
   };
 }
 
+function glosario() {
+  return `<details class="panel glosario"><summary><h2 style="display:inline">¿Qué significa cada número?</h2></summary>
+    <dl>${METRICAS.map(([k, nom]) => `<dt>${nom}</dt><dd>${AYUDA[k]}</dd>`).join("")}
+      <dt>Bandas</dt><dd>Qué parte de la energía cae en cada zona de frecuencias. En trap es normal que el sub (20–60 Hz) se lleve mucho. Si los medios-bajos (250–500 Hz) suben demasiado, suena turbio.</dd>
+      <dt>Gráficas</dt><dd>Volumen a lo largo del tema (¿crece el estribillo?), espectro medio (dónde hay más energía) y espectrograma (qué suena en cada momento). Haz clic para ampliarlas.</dd></dl></details>`;
+}
+
 async function pMaster(c, t) {
-  const refs = await api("/api/referencias").catch(() => []);
-  const tr = trabajoEnCurso(t, "matchering");
-  const premaster = t.wavs.find(w => adivinarRol(w.nombre.replace(/\.wav$/i, "")) === "mezcla") || t.wavs[0];
-  const refGuardada = localStorage.getItem("ref:" + t.carpeta);
-  c.innerHTML = `
-    <div class="panel">
-      <h2>Masterizar con Matchering</h2>
-      <p class="tenue">Segunda opinión gratis frente a Ozone 12. Iguala curva, RMS, picos y anchura a la referencia y baja el True Peak al techo. Se guarda en master_matchering_vN, sin tocar tu premaster.</p>
-      ${t.wavs.length ? `<div class="fila" style="align-items:flex-end">
-        <label>Premaster (sin limitador)<select id="m-mezcla">${t.wavs.map(w => `<option value="${esc(w.nombre)}" ${w === premaster ? "selected" : ""}>${esc(w.nombre)}</option>`).join("")}</select></label>
-        <label>Referencia${refs.length ? `<select id="m-ref">${refs.map(r => `<option value="${esc(r.ruta)}" ${r.ruta === refGuardada ? "selected" : ""}>${esc(r.ruta.replace(/^Referencias\//, ""))}</option>`).join("")}</select>` : `<a class="boton" href="#/referencias">+ Añadir referencia</a>`}</label>
-        <label>Techo True Peak<input id="m-tp" type="number" step="0.1" value="-1.0" style="width:90px"></label>
-        <button class="primario" id="m-lanzar" ${refs.length && !tr ? "" : "disabled"}>Masterizar</button>
-      </div>` : `<p>Primero exporta el premaster a la carpeta del tema.</p>`}
-      ${tr ? `<pre class="log" data-log="${tr.id}">${esc(tr.log.join("\n"))}</pre>` : ""}
-    </div>
-    ${t.masters.slice().reverse().map(m => `
+  if (!t.masters.length) {
+    c.innerHTML = `<div class="panel vacio"><h2>Todavía no hay másters</h2><p>Sigue los pasos de la pestaña «Paso a paso» para hacer el primero.</p><button class="primario" data-pestana="guia">Ir al paso a paso</button></div>`;
+    return;
+  }
+  c.innerHTML = t.masters.slice().reverse().map(m => `
       <div class="panel">
-        <div class="fila"><h2>${esc(m.nombre)}</h2><span class="tenue">${fecha(m.fecha)}</span>
+        <div class="fila"><h2>${esc(m.nombre.replace("master_matchering_", "Máster "))}</h2><span class="tenue">${fecha(m.fecha)}</span>
           ${m.wavs.map(w => `<audio controls preload="none" src="${archivoUrl(w.ruta)}" style="height:32px;margin-left:auto"></audio>`).join("")}</div>
-        ${m.comparacion ? md(m.comparacion) : `<p class="tenue">Sin COMPARACION.md (¿falló el proceso?)</p>`}
-        ${m.analisis ? `<details><summary class="tenue" style="cursor:pointer;margin-top:10px">Gráficas de mezcla, máster y referencia</summary>${m.analisis.medidas.map(bloqueArchivo).join("")}</details>` : ""}
-      </div>`).join("")}`;
-  const b = $("#m-lanzar", c);
-  if (b) b.onclick = async () => {
-    const referencia = $("#m-ref", c).value;
-    localStorage.setItem("ref:" + t.carpeta, referencia);
-    try {
-      const tr = await api("/api/matchering", { method: "POST", body: { tipo: t.tipo, nombre: t.nombre, mezcla: $("#m-mezcla", c).value, referencia, techo_tp: parseFloat($("#m-tp", c).value) } });
-      vigilar(tr, () => vistaTema(t.tipo, t.nombre));
-      vistaTema(t.tipo, t.nombre);
-    } catch (e) { aviso(e.message, true); }
-  };
+        ${listaVeredicto(veredictoMaster(m))}
+        ${m.comparacion ? `<details class="mas"><summary>Tabla de comparación</summary>${md(m.comparacion)}</details>` : `<p class="tenue">Sin informe (¿falló el proceso?)</p>`}
+        ${m.analisis ? `<details class="mas"><summary>Gráficas de premaster, máster y referencia</summary>${m.analisis.medidas.map(x => bloqueArchivo(x, t)).join("")}</details>` : ""}
+      </div>`).join("");
 }
 
 // ---------------- comparador A/B a la misma loudness (Web Audio)
@@ -440,8 +743,8 @@ async function pComparar(c, t) {
     ...refs.map(r => ({ ruta: r.ruta, nombre: r.ruta })),
   ];
   const ultimoMaster = t.masters.at(-1)?.wavs[0]?.ruta;
-  const ref = localStorage.getItem("ref:" + t.carpeta) || refs[0]?.ruta;
-  const premaster = t.wavs.find(w => adivinarRol(w.nombre.replace(/\.wav$/i, "")) === "mezcla")?.ruta;
+  const ref = refElegida(t)?.ruta;
+  const premaster = elegirPremaster(t)?.ruta;
   const marcados = new Set([premaster, ultimoMaster, ref].filter(Boolean));
   c.innerHTML = `
     <div class="panel">
@@ -468,6 +771,7 @@ async function pComparar(c, t) {
       }));
     } catch (e) { caja.innerHTML = ""; return aviso("No se pudo cargar: " + e.message, true); }
     AB.activa = 0; AB.offset = 0;
+    localStorage.setItem("cmp:" + t.carpeta, "1");
     pintarAB(caja);
   };
 }
@@ -642,7 +946,7 @@ async function router() {
       return;
     }
     if (ruta === "tema") {
-      if (router.ultimo !== location.hash) pestanaTema = "resumen";
+      if (router.ultimo !== location.hash) pestanaTema = "guia";
       router.ultimo = location.hash;
       return await vistaTema(partes[1], partes[2]);
     }

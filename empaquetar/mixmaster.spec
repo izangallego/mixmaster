@@ -26,5 +26,5 @@ exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="MixMaster", console=F
 coll = COLLECT(exe, a.binaries, a.datas, name="MixMaster", upx=False)
 if sys.platform == "darwin":
     app = BUNDLE(coll, name="MixMaster.app", icon=icono, bundle_identifier="com.izangallego.mixmaster",
-                 info_plist={"CFBundleShortVersionString": "0.2.0", "NSHighResolutionCapable": True,
+                 info_plist={"CFBundleShortVersionString": "0.3.0", "NSHighResolutionCapable": True,
                              "LSMinimumSystemVersion": "11.0"})
