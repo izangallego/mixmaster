@@ -1363,6 +1363,80 @@ async function vistaFicha(id) {
 
 const ESTADOS_ORDEN = e => ["idea", "mezcla", "master", "listo", "programado", "publicado"].indexOf(e);
 
+// ------------------------------------------------------------ mis cuentas
+
+const CUENTAS = [
+  ["spotify", "Spotify", "https://open.spotify.com/artist/…"],
+  ["youtube", "YouTube", "https://www.youtube.com/@tucanal"],
+  ["soundcloud", "SoundCloud", "https://soundcloud.com/tuusuario"],
+  ["apple", "Apple Music", "https://music.apple.com/…/artist/…"],
+  ["instagram", "Instagram", "https://instagram.com/…"],
+  ["tiktok", "TikTok", "https://tiktok.com/@…"],
+  ["distribuidora", "Panel de tu distribuidora", "https://distrokid.com/mymusic/"],
+];
+const PANELES = {
+  spotify: ["Spotify for Artists", "https://artists.spotify.com/"],
+  youtube: ["YouTube Studio", "https://studio.youtube.com/"],
+  soundcloud: ["SoundCloud Insights", "https://insights-ui.soundcloud.com/"],
+  apple: ["Apple Music for Artists", "https://artists.apple.com/"],
+};
+const miles = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace(".0", "") + " M" : n >= 1e4 ? Math.round(n / 1e3) + " mil" : n.toLocaleString("es-ES");
+
+async function vistaCuentas() {
+  const { cuentas, hay_clave_youtube } = await api("/api/cuentas");
+  const abrir = url => /^https:\/\//.test(url || "") ? url : null;
+  vista.innerHTML = `
+    <div class="cabecera"><h1>Mis cuentas</h1></div>
+    <p class="tenue intro">Pega el enlace de tus perfiles y tendrás aquí tu música, tus números de YouTube y un acceso directo a cada panel. Spotify y las distribuidoras no dejan a otras apps leer tus estadísticas: para eso, el botón te lleva a su panel.</p>
+    <div class="cuentas-rejilla">
+      <div class="panel">
+        <h2>Tus perfiles</h2>
+        <div class="rejilla-campos">${CUENTAS.map(([k, n, ph]) => `<label>${n}<input data-c="${k}" value="${esc(cuentas[k] || "")}" placeholder="${ph}"></label>`).join("")}</div>
+        <details class="mas" ${cuentas.youtube && !hay_clave_youtube ? "open" : ""}><summary>Números de YouTube ${hay_clave_youtube ? "(clave guardada)" : "(opcional)"}</summary>
+          <p class="tenue">Para ver suscriptores y visitas de cada vídeo hace falta una clave gratuita de Google: entra en <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank">Google Cloud</a>, activa «YouTube Data API v3» y en Credenciales crea una «Clave de API». Se guarda solo en este ordenador.</p>
+          <div class="fila"><input id="clave-yt" type="password" placeholder="${hay_clave_youtube ? "••••••••  (pega otra para cambiarla)" : "Pega aquí tu clave"}" style="flex:1;min-width:240px"><button id="g-clave">Guardar clave</button></div>
+        </details>
+        <div class="fila paneles">${Object.entries(PANELES).map(([k, [n, url]]) => `<a class="boton" href="${url}" target="_blank">${n} ↗</a>`).join("")}
+          ${abrir(cuentas.distribuidora) ? `<a class="boton" href="${esc(cuentas.distribuidora)}" target="_blank">Mi distribuidora ↗</a>` : ""}</div>
+      </div>
+      <div id="yt"></div>
+    </div>
+    <div class="embeds-cuentas">
+      ${cuentas.spotify ? `<div class="panel"><h2>Spotify</h2>${incrustado("spotify", cuentas.spotify) || `<p class="tenue">No reconozco el enlace de Spotify.</p>`}</div>` : ""}
+      ${cuentas.soundcloud ? `<div class="panel"><h2>SoundCloud</h2>${incrustado("soundcloud", cuentas.soundcloud).replace('height="166"', 'height="352"').replace("visual=false", "visual=false&show_comments=false")}</div>` : ""}
+    </div>`;
+  vista.querySelectorAll("[data-c]").forEach(el => (el.onchange = async () => {
+    const datos = Object.fromEntries([...vista.querySelectorAll("[data-c]")].map(i => [i.dataset.c, i.value.trim()]));
+    try { await api("/api/cuentas", { method: "PUT", body: { cuentas: datos } }); aviso("Guardado"); vistaCuentas(); } catch (e) { aviso(e.message, true); }
+  }));
+  $("#g-clave").onclick = async () => {
+    const datos = Object.fromEntries([...vista.querySelectorAll("[data-c]")].map(i => [i.dataset.c, i.value.trim()]));
+    try { await api("/api/cuentas", { method: "PUT", body: { cuentas: datos, clave_youtube: $("#clave-yt").value } }); aviso("Clave guardada"); vistaCuentas(); }
+    catch (e) { aviso(e.message, true); }
+  };
+  const caja = $("#yt");
+  if (!cuentas.youtube) return;
+  if (!hay_clave_youtube) { caja.innerHTML = `<div class="panel vacio"><h2>YouTube</h2>Añade la clave (en «Números de YouTube») para ver tus suscriptores y visitas.</div>`; return; }
+  caja.innerHTML = `<div class="panel"><p class="tenue">Cargando YouTube…</p></div>`;
+  try {
+    const y = await api("/api/youtube");
+    const h = y.historial;
+    const antes = h.length > 1 ? h.find(x => x.fecha >= new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)) || h[0] : null;
+    const crece = antes && antes !== h.at(-1) ? y.suscriptores - antes.suscriptores : null;
+    caja.innerHTML = `<div class="panel">
+      <div class="fila"><img src="${esc(y.foto)}" class="avatar" alt=""><h2>${esc(y.canal)}</h2></div>
+      <div class="medidas" style="margin-top:12px">
+        <div class="medida"><div class="k">Suscriptores</div><div class="v">${miles(y.suscriptores)}</div><div class="r">${crece != null ? `${crece >= 0 ? "+" : ""}${crece} desde el ${fechaCorta(dia(antes.fecha))}` : "Se guarda cada día que abres esta página"}</div></div>
+        <div class="medida"><div class="k">Visitas totales</div><div class="v">${miles(y.visitas)}</div><div class="r">&nbsp;</div></div>
+        <div class="medida"><div class="k">Vídeos</div><div class="v">${y.videos}</div><div class="r">&nbsp;</div></div>
+      </div>
+      <h3 class="sub">Últimos vídeos</h3>
+      <div class="videos">${y.ultimos.map(v => `<a class="video" href="https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}" target="_blank">
+        <img src="${esc(v.miniatura)}" alt=""><span><b>${esc(v.titulo)}</b><small>${miles(v.visitas)} visitas · ${miles(v.likes)} likes · ${fechaCorta(dia(v.fecha))}</small></span></a>`).join("")}</div>
+    </div>`;
+  } catch (e) { caja.innerHTML = `<div class="panel vacio"><h2>YouTube</h2>${esc(e.message)}</div>`; }
+}
+
 // ------------------------------------------------------------ actualización automática
 
 async function comprobarActualizacion(forzar = false) {
@@ -1421,7 +1495,7 @@ async function router() {
     }
     if (ruta !== "tema") pararAB();
     if (ruta === "ficha") return await vistaFicha(partes.slice(1).join("/"));
-    ({ temas: vistaTemas, catalogo: vistaCatalogo, referencias: vistaReferencias, exportar: vistaExportar, ajustes: vistaAjustes }[ruta] || vistaTemas)();
+    ({ temas: vistaTemas, catalogo: vistaCatalogo, cuentas: vistaCuentas, referencias: vistaReferencias, exportar: vistaExportar, ajustes: vistaAjustes }[ruta] || vistaTemas)();
   } catch (e) {
     vista.innerHTML = `<div class="panel vacio"><h2>Algo ha fallado</h2>${esc(e.message)}</div>`;
   }

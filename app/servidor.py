@@ -9,6 +9,7 @@ Arranque:  python app/servidor.py   (o doble clic en iniciar.bat)
 """
 
 import io
+import urllib.error
 import json
 import os
 import re
@@ -805,6 +806,7 @@ def subir_portada(ficha: str, archivo: UploadFile = File(...)):
 
 class Cuentas(BaseModel):
     cuentas: dict
+    clave_youtube: str | None = None
 
 
 @app.put("/api/cuentas")
@@ -812,7 +814,62 @@ def guardar_cuentas(cu: Cuentas):
     c = leer_catalogo()
     c["cuentas"] = {k: str(v).strip() for k, v in cu.cuentas.items() if k in ("spotify", "youtube", "soundcloud", "apple", "instagram", "tiktok", "distribuidora")}
     guardar_catalogo(c)
-    return c["cuentas"]
+    if cu.clave_youtube is not None:  # la clave se queda en los ajustes del PC, no en la carpeta de música
+        cfg = leer_config()
+        cfg["clave_youtube"] = cu.clave_youtube.strip()
+        CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"cuentas": c["cuentas"], "hay_clave_youtube": bool(leer_config().get("clave_youtube"))}
+
+
+@app.get("/api/cuentas")
+def ver_cuentas():
+    return {"cuentas": leer_catalogo().get("cuentas", {}), "hay_clave_youtube": bool(leer_config().get("clave_youtube"))}
+
+
+def _yt(ruta, **params):
+    import urllib.parse
+    import urllib.request
+    params["key"] = leer_config().get("clave_youtube", "")
+    url = f"https://www.googleapis.com/youtube/v3/{ruta}?{urllib.parse.urlencode(params)}"
+    try:
+        with urllib.request.urlopen(url, timeout=10) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detalle = json.loads(e.read().decode("utf-8", "replace") or "{}").get("error", {}).get("message", str(e))
+        raise HTTPException(400, f"YouTube: {detalle}")
+
+
+@app.get("/api/youtube")
+def youtube():
+    """Números públicos de tu canal y tus últimos vídeos (YouTube Data API, gratis con una clave)."""
+    import urllib.error  # noqa: F401  (para _yt)
+    if not leer_config().get("clave_youtube"):
+        raise HTTPException(400, "Falta la clave de YouTube")
+    url = leer_catalogo().get("cuentas", {}).get("youtube", "")
+    m = re.search(r"youtube\.com/(?:(@[\w.\-]+)|channel/(UC[\w-]+))", url)
+    if not m:
+        raise HTTPException(400, "Pega el enlace de tu canal (youtube.com/@tucanal)")
+    filtro = {"forHandle": m.group(1)} if m.group(1) else {"id": m.group(2)}
+    ch = _yt("channels", part="snippet,statistics,contentDetails", **filtro).get("items", [])
+    if not ch:
+        raise HTTPException(404, "No encuentro ese canal")
+    ch = ch[0]
+    subidas = ch["contentDetails"]["relatedPlaylists"]["uploads"]
+    ids = [i["contentDetails"]["videoId"] for i in _yt("playlistItems", part="contentDetails", playlistId=subidas, maxResults=8).get("items", [])]
+    videos = _yt("videos", part="snippet,statistics", id=",".join(ids)).get("items", []) if ids else []
+    st = ch["statistics"]
+    out = {"canal": ch["snippet"]["title"], "foto": ch["snippet"]["thumbnails"]["default"]["url"],
+           "suscriptores": int(st.get("subscriberCount", 0)), "visitas": int(st.get("viewCount", 0)), "videos": int(st.get("videoCount", 0)),
+           "ultimos": [{"id": v["id"], "titulo": v["snippet"]["title"], "fecha": v["snippet"]["publishedAt"][:10],
+                        "miniatura": v["snippet"]["thumbnails"]["medium"]["url"],
+                        "visitas": int(v["statistics"].get("viewCount", 0)), "likes": int(v["statistics"].get("likeCount", 0))} for v in videos]}
+    # Guardar una foto al día para ver cómo crece
+    c = leer_catalogo()
+    hist = c.setdefault("historial_youtube", {})
+    hist[datetime.now().strftime("%Y-%m-%d")] = {"suscriptores": out["suscriptores"], "visitas": out["visitas"]}
+    guardar_catalogo(c)
+    out["historial"] = [{"fecha": k, **v} for k, v in sorted(hist.items())]
+    return out
 
 
 @app.exception_handler(HTTPException)
