@@ -9,6 +9,7 @@ Arranque:  python app/servidor.py   (o doble clic en iniciar.bat)
 """
 
 import io
+import urllib.error
 import json
 import os
 import re
@@ -27,7 +28,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 # CONGELADA = empaquetada con PyInstaller (instalador para otros PCs, sin Python ni repo)
 CONGELADA = getattr(sys, "frozen", False)
 if CONGELADA:
@@ -50,7 +51,7 @@ else:
     RAIZ_POR_DEFECTO = r"C:\Izan\IA\Claude\Musica"
     PY = [sys.executable, "-u"]
 SIN_VENTANA = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # que no parpadeen consolas en Windows
-TIPOS = ("Diagnostico", "Mix")
+TIPOS = ("Diagnostico", "Mix", "Pistas")
 PUERTO = int(os.environ.get("MIXMASTER_PUERTO", "8765"))
 
 sys.path.insert(0, str(SCRIPTS))
@@ -71,7 +72,7 @@ def raiz() -> Path:
     r = os.environ.get("MIXMASTER_RAIZ") or leer_config().get("raiz") or RAIZ_POR_DEFECTO
     p = Path(r).expanduser().resolve()
     if CONGELADA and r == RAIZ_POR_DEFECTO and not p.exists():
-        for c in ("Diagnostico", "Mix", "Referencias"):
+        for c in ("Diagnostico", "Mix", "Pistas", "Referencias"):
             (p / c).mkdir(parents=True, exist_ok=True)
     return p
 
@@ -322,9 +323,10 @@ def resumen_tema(tipo: str, d: Path):
     wavs = list(d.glob("*.wav"))
     analisis = carpetas_version(d, "analisis_salida")
     masters = carpetas_version(d, "master_matchering")
-    fechas = [p.stat().st_mtime for p in [d, *wavs, *analisis, *masters]]
+    mapas = carpetas_version(d, "mapa_pistas")
+    fechas = [p.stat().st_mtime for p in [d, *wavs, *analisis, *masters, *mapas]]
     return {"tipo": tipo, "nombre": d.name, "wavs": len(wavs), "analisis": len(analisis),
-            "masters": len(masters), "notas": (d / "notas.txt").is_file(),
+            "masters": len(masters), "mapas": len(mapas), "notas": (d / "notas.txt").is_file(),
             "modificado": max(fechas)}
 
 
@@ -386,6 +388,13 @@ def tema(tipo: str, nombre: str):
             "comparacion": comp.read_text(encoding="utf-8") if comp.is_file() else None,
             "analisis": leer_analisis(sub) if sub.is_dir() else None,
         })
+    mapas = []
+    for p in carpetas_version(d, "mapa_pistas"):
+        mj = p / "mapa.json"
+        if mj.is_file():
+            mapas.append({"carpeta": rel(p), "nombre": p.name, "fecha": p.stat().st_mtime,
+                          **json.loads(mj.read_text(encoding="utf-8")),
+                          "md": rel(p / "MAPA.md") if (p / "MAPA.md").is_file() else None})
     notas = d / "notas.txt"
     otros = sorted(x.name for x in d.iterdir()
                    if x.is_file() and x.suffix.lower() not in (".wav", ".txt"))
@@ -396,6 +405,7 @@ def tema(tipo: str, nombre: str):
         "notas": notas.read_text(encoding="utf-8", errors="replace") if notas.is_file() else "",
         "analisis": analisis,
         "masters": masters,
+        "mapas": mapas,
     }
 
 
@@ -430,6 +440,20 @@ def analizar(a: Analizar):
     cmd = [*PY, str(SCRIPTS / "analiza_mezcla.py"), *map(str, wavs), "--salida", str(salida)]
     return lanzar("analisis", f"{a.tipo}/{a.nombre}", cmd,
                   al_terminar=lambda: {"carpeta": rel(salida)})
+
+
+@app.post("/api/mapa")
+def mapa(a: Analizar):
+    """Mapa de la mezcla por pistas: volúmenes, choques entre pistas y avisos de exportación."""
+    d = carpeta_tema(a.tipo, a.nombre)
+    wavs = sorted(d.glob("*.wav"))
+    if a.archivos:
+        wavs = [w for w in wavs if w.name in set(a.archivos)]
+    if len(wavs) < 2:
+        raise HTTPException(400, "Sube al menos dos pistas")
+    salida = siguiente_carpeta(d, "mapa_pistas")
+    cmd = [*PY, str(SCRIPTS / "mapa_pistas.py"), *map(str, wavs), "--salida", str(salida)]
+    return lanzar("mapa", f"{a.tipo}/{a.nombre}", cmd, al_terminar=lambda: {"carpeta": rel(salida)})
 
 
 class Master(BaseModel):
@@ -658,6 +682,194 @@ def paquete(tipo: str, nombre: str, analisis: str | None = None):
 def _url(s):
     from urllib.parse import quote
     return quote(s)
+
+
+# ---------------------------------------------------------------- catálogo y lanzamientos
+# Se guarda en <carpeta de música>/catalogo.json: va con tu música y no depende de ninguna web.
+
+ESTADOS = ["idea", "mezcla", "master", "listo", "programado", "publicado"]
+CAMPOS_FICHA = {"titulo", "estado", "fecha", "artistas", "productores", "bpm", "tono", "genero",
+                "distribuidora", "isrc", "upc", "letra", "notas", "enlaces", "tareas", "master", "portada", "oculto"}
+
+
+def ruta_catalogo() -> Path:
+    return raiz() / "catalogo.json"
+
+
+def leer_catalogo():
+    p = ruta_catalogo()
+    if p.is_file():
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            # nunca perder el catálogo por un archivo dañado: se aparta y se empieza otro
+            p.rename(ruta_libre(p.parent, "catalogo_danado.json"))
+    return {"fichas": {}, "cuentas": {}}
+
+
+def guardar_catalogo(c):
+    p = ruta_catalogo()
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(c, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(p)
+
+
+def estado_sugerido(t):
+    if t["tipo"] == "Mix" and t["masters"]:
+        return "master"
+    return "mezcla" if t["wavs"] else "idea"
+
+
+@app.get("/api/catalogo")
+def catalogo():
+    c = leer_catalogo()
+    fichas = c.setdefault("fichas", {})
+    # Cada tema de MixMaster aparece solo en el catálogo
+    for t in temas():
+        fid = f"{t['tipo']}/{t['nombre']}"
+        f = fichas.get(fid)
+        if f is None:
+            fichas[fid] = {"titulo": t["nombre"], "creado": time.time()}
+            f = fichas[fid]
+        f["tema"] = {"tipo": t["tipo"], "nombre": t["nombre"], "wavs": t["wavs"], "masters": t["masters"]}
+        f["sugerido"] = estado_sugerido(t)
+    out = []
+    for fid, f in fichas.items():
+        f = dict(f, id=fid)
+        f.setdefault("estado", f.get("sugerido", "idea"))
+        out.append(f)
+    return {"fichas": [f for f in out if not f.get("oculto")], "ocultas": sum(1 for f in out if f.get("oculto")),
+            "cuentas": c.get("cuentas", {}), "estados": ESTADOS}
+
+
+class Ficha(BaseModel):
+    datos: dict
+
+
+@app.post("/api/catalogo")
+def nueva_ficha(f: Ficha):
+    titulo = str(f.datos.get("titulo") or "").strip()
+    if not titulo:
+        raise HTTPException(400, "Ponle título")
+    c = leer_catalogo()
+    fichas = c.setdefault("fichas", {})
+    fid = "idea/" + uuid.uuid4().hex[:8]
+    fichas[fid] = {k: v for k, v in f.datos.items() if k in CAMPOS_FICHA}
+    fichas[fid].update(titulo=titulo, creado=time.time())
+    fichas[fid].setdefault("estado", "idea")
+    guardar_catalogo(c)
+    return dict(fichas[fid], id=fid)
+
+
+@app.put("/api/catalogo/{fid:path}")
+def editar_ficha(fid: str, f: Ficha):
+    c = leer_catalogo()
+    fichas = c.setdefault("fichas", {})
+    if fid not in fichas and not re.fullmatch(r"(Mix|Diagnostico|Pistas)/[^/]+", fid):
+        raise HTTPException(404, "No existe esa ficha")
+    ficha = fichas.setdefault(fid, {"titulo": fid.split("/", 1)[1], "creado": time.time()})
+    for k, v in f.datos.items():
+        if k in CAMPOS_FICHA:
+            ficha[k] = v
+    if ficha.get("estado") and ficha["estado"] not in ESTADOS:
+        raise HTTPException(400, "Estado no válido")
+    guardar_catalogo(c)
+    return dict(ficha, id=fid)
+
+
+@app.delete("/api/catalogo/{fid:path}")
+def borrar_ficha(fid: str):
+    """Quita la ficha del catálogo. Nunca borra audio ni carpetas: los temas de MixMaster solo se ocultan."""
+    c = leer_catalogo()
+    fichas = c.setdefault("fichas", {})
+    if fid.startswith("idea/"):
+        fichas.pop(fid, None)
+    elif fid in fichas:
+        fichas[fid]["oculto"] = True
+    guardar_catalogo(c)
+    return {"ok": True}
+
+
+@app.post("/api/portada")
+def subir_portada(ficha: str, archivo: UploadFile = File(...)):
+    import shutil
+    ext = Path(archivo.filename or "").suffix.lower()
+    if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+        raise HTTPException(400, "La portada tiene que ser JPG, PNG o WEBP")
+    carpeta = raiz() / "Catalogo" / "portadas"
+    carpeta.mkdir(parents=True, exist_ok=True)
+    destino = ruta_libre(carpeta, nombre_seguro(re.sub(r"[/\\]", "_", ficha)) + ext)
+    with open(destino, "wb") as out:
+        shutil.copyfileobj(archivo.file, out)
+    return {"ruta": rel(destino)}
+
+
+class Cuentas(BaseModel):
+    cuentas: dict
+    clave_youtube: str | None = None
+
+
+@app.put("/api/cuentas")
+def guardar_cuentas(cu: Cuentas):
+    c = leer_catalogo()
+    c["cuentas"] = {k: str(v).strip() for k, v in cu.cuentas.items() if k in ("spotify", "youtube", "soundcloud", "apple", "instagram", "tiktok", "distribuidora")}
+    guardar_catalogo(c)
+    if cu.clave_youtube is not None:  # la clave se queda en los ajustes del PC, no en la carpeta de música
+        cfg = leer_config()
+        cfg["clave_youtube"] = cu.clave_youtube.strip()
+        CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"cuentas": c["cuentas"], "hay_clave_youtube": bool(leer_config().get("clave_youtube"))}
+
+
+@app.get("/api/cuentas")
+def ver_cuentas():
+    return {"cuentas": leer_catalogo().get("cuentas", {}), "hay_clave_youtube": bool(leer_config().get("clave_youtube"))}
+
+
+def _yt(ruta, **params):
+    import urllib.parse
+    import urllib.request
+    params["key"] = leer_config().get("clave_youtube", "")
+    url = f"https://www.googleapis.com/youtube/v3/{ruta}?{urllib.parse.urlencode(params)}"
+    try:
+        with urllib.request.urlopen(url, timeout=10) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detalle = json.loads(e.read().decode("utf-8", "replace") or "{}").get("error", {}).get("message", str(e))
+        raise HTTPException(400, f"YouTube: {detalle}")
+
+
+@app.get("/api/youtube")
+def youtube():
+    """Números públicos de tu canal y tus últimos vídeos (YouTube Data API, gratis con una clave)."""
+    import urllib.error  # noqa: F401  (para _yt)
+    if not leer_config().get("clave_youtube"):
+        raise HTTPException(400, "Falta la clave de YouTube")
+    url = leer_catalogo().get("cuentas", {}).get("youtube", "")
+    m = re.search(r"youtube\.com/(?:(@[\w.\-]+)|channel/(UC[\w-]+))", url)
+    if not m:
+        raise HTTPException(400, "Pega el enlace de tu canal (youtube.com/@tucanal)")
+    filtro = {"forHandle": m.group(1)} if m.group(1) else {"id": m.group(2)}
+    ch = _yt("channels", part="snippet,statistics,contentDetails", **filtro).get("items", [])
+    if not ch:
+        raise HTTPException(404, "No encuentro ese canal")
+    ch = ch[0]
+    subidas = ch["contentDetails"]["relatedPlaylists"]["uploads"]
+    ids = [i["contentDetails"]["videoId"] for i in _yt("playlistItems", part="contentDetails", playlistId=subidas, maxResults=8).get("items", [])]
+    videos = _yt("videos", part="snippet,statistics", id=",".join(ids)).get("items", []) if ids else []
+    st = ch["statistics"]
+    out = {"canal": ch["snippet"]["title"], "foto": ch["snippet"]["thumbnails"]["default"]["url"],
+           "suscriptores": int(st.get("subscriberCount", 0)), "visitas": int(st.get("viewCount", 0)), "videos": int(st.get("videoCount", 0)),
+           "ultimos": [{"id": v["id"], "titulo": v["snippet"]["title"], "fecha": v["snippet"]["publishedAt"][:10],
+                        "miniatura": v["snippet"]["thumbnails"]["medium"]["url"],
+                        "visitas": int(v["statistics"].get("viewCount", 0)), "likes": int(v["statistics"].get("likeCount", 0))} for v in videos]}
+    # Guardar una foto al día para ver cómo crece
+    c = leer_catalogo()
+    hist = c.setdefault("historial_youtube", {})
+    hist[datetime.now().strftime("%Y-%m-%d")] = {"suscriptores": out["suscriptores"], "visitas": out["visitas"]}
+    guardar_catalogo(c)
+    out["historial"] = [{"fecha": k, **v} for k, v in sorted(hist.items())]
+    return out
 
 
 @app.exception_handler(HTTPException)
