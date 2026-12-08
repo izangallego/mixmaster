@@ -1,0 +1,146 @@
+# Publica una versión nueva de MixMaster cuando cambia VERSION en app/servidor.py:
+# construye los instaladores de Mac (Apple Silicon e Intel) y Windows y crea la
+# release vX.Y.Z en GitHub. La app instalada la detecta y se actualiza sola.
+name: Publicar versión
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["app/**", "scripts/**", "empaquetar/**", ".github/workflows/publicar.yml", "!**/*.md"]
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      nueva: ${{ steps.v.outputs.nueva }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(python3 empaquetar/version.py)
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "nueva=false" >> "$GITHUB_OUTPUT"; echo "La v$V ya está publicada: no se construye nada."
+          else
+            echo "nueva=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  mac:
+    needs: version
+    if: needs.version.outputs.nueva == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            arq: AppleSilicon
+          - runner: macos-15-intel
+            arq: Intel
+            # llvmlite/numba (vía matchering) ya no publican ruedas nuevas para Mac Intel
+            fijar: "numba==0.62.1 llvmlite==0.45.1"
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Dependencias
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r app/requirements.txt pyinstaller pillow ${{ matrix.fijar }}
+      - name: Icono .icns
+        run: python -c "from PIL import Image; Image.open('app/mixmaster.ico').save('app/mixmaster.icns')"
+      - name: Empaquetar
+        run: python -m PyInstaller --noconfirm --clean --distpath dist --workpath build empaquetar/mixmaster.spec
+      - name: Prueba (el .app ejecuta los scripts y masteriza)
+        run: |
+          python - <<'PY'
+          import numpy as np, soundfile as sf, os
+          sr = 44100; t = np.arange(sr * 30) / sr
+          x = 0.3 * np.sin(2 * np.pi * 55 * t) + 0.1 * np.sin(2 * np.pi * 880 * t) * (t % 0.5 < 0.1)
+          os.makedirs("/tmp/mm", exist_ok=True)
+          sf.write("/tmp/mm/mezcla.wav", np.stack([x, x], 1) * 0.5, sr, subtype="PCM_24")
+          y = np.tanh(x * 4) * 0.95
+          sf.write("/tmp/mm/ref.wav", np.stack([y, y], 1), sr, subtype="PCM_16")
+          PY
+          APP=dist/MixMaster.app/Contents/MacOS/MixMaster
+          SCRIPT=$(find dist/MixMaster.app -name compara_matchering.py | head -1)
+          "$APP" "$SCRIPT" /tmp/mm/mezcla.wav /tmp/mm/ref.wav --salida /tmp/mm/master
+          ls /tmp/mm/master /tmp/mm/master/analisis_salida
+          test -f /tmp/mm/master/COMPARACION.md
+          test -f /tmp/mm/master/analisis_salida/medidas.json
+      - name: Crear .dmg
+        run: |
+          mkdir -p dmg && cp -R dist/MixMaster.app dmg/ && ln -s /Applications dmg/Aplicaciones
+          hdiutil create -volname MixMaster -srcfolder dmg -ov -format UDZO "MixMaster-Mac-${{ matrix.arq }}.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MixMaster-Mac-${{ matrix.arq }}
+          path: MixMaster-Mac-${{ matrix.arq }}.dmg
+          retention-days: 30
+
+  windows:
+    needs: version
+    if: needs.version.outputs.nueva == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Dependencias
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r app/requirements.txt pyinstaller
+      - name: Empaquetar
+        run: python -m PyInstaller --noconfirm --clean --distpath dist --workpath build empaquetar/mixmaster.spec
+      - name: Prueba (el .exe ejecuta los scripts)
+        shell: bash
+        run: |
+          python - <<'PY'
+          import numpy as np, soundfile as sf, os
+          sr = 44100; t = np.arange(sr * 20) / sr
+          x = 0.3 * np.sin(2 * np.pi * 55 * t)
+          os.makedirs("mm", exist_ok=True)
+          sf.write("mm/mezcla.wav", np.stack([x, x], 1) * 0.5, sr, subtype="PCM_24")
+          PY
+          SCRIPT=$(find dist/MixMaster -name analiza_mezcla.py | head -1)
+          ./dist/MixMaster/MixMaster.exe "$SCRIPT" mm/mezcla.wav --salida mm/analisis
+          ls mm/analisis
+          test -f mm/analisis/medidas.json
+      - name: Instalador (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          & $iscc /DVersion=${{ needs.version.outputs.version }} empaquetar\mixmaster.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MixMaster-Windows
+          path: dist/MixMaster-Instalador-*.exe
+          retention-days: 30
+
+  publicar:
+    needs: [version, mac, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: instaladores
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=${{ needs.version.outputs.version }}
+          ls -l instaladores
+          NOTAS=$(git log -1 --format=%B | sed '/^Co-Authored-By/d;/^Claude-Session/d')
+          gh release create "v$V" instaladores/* --repo "$GITHUB_REPOSITORY" --title "MixMaster $V" --notes "$NOTAS"
