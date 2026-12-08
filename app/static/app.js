@@ -156,7 +156,7 @@ function vigilar(t, alTerminar) {
     const log = document.querySelector(`[data-log="${t.id}"]`);
     if (log) { log.textContent = act.log.join("\n"); log.scrollTop = log.scrollHeight; }
     if (act.estado === "en curso") return setTimeout(tick, 800);
-    if (act.estado === "hecho") aviso(`${{ analisis: "Análisis", matchering: "Máster", descarga: "Descarga" }[act.tipo]} terminado: ${act.tema}`);
+    if (act.estado === "hecho") aviso(`${{ analisis: "Análisis", matchering: "Máster", descarga: "Descarga", mapa: "Mapa" }[act.tipo]} terminado: ${act.tema}`);
     else aviso(`Ha fallado: ${act.tema}. Mira el registro.`, true);
     alTerminar?.(act);
     setTimeout(() => { vigilados.delete(t.id); pintarTrabajos(); }, 8000);
@@ -167,7 +167,7 @@ function vigilar(t, alTerminar) {
 function pintarTrabajos() {
   $("#trabajos").innerHTML = [...vigilados.values()].map(({ t }) => `
     <div class="trabajo ${t.estado === "hecho" ? "hecho" : t.estado === "error" ? "error" : ""}">
-      ${{ analisis: "Analizando", matchering: "Masterizando", descarga: "Descargando" }[t.tipo]} · ${esc(t.tema.split("/").at(-1))}
+      ${{ analisis: "Analizando", matchering: "Masterizando", descarga: "Descargando", mapa: "Haciendo el mapa" }[t.tipo]} · ${esc(t.tema.split("/").at(-1))}
       <div class="barra"></div>
     </div>`).join("");
 }
@@ -317,12 +317,17 @@ function veredictoMaster(m) {
 
 // ------------------------------------------------------------ inicio
 
+const TIPO_TXT = { Mix: "Máster", Diagnostico: "Revisión de mezcla", Pistas: "Mezcla por pistas" };
+const TIPO_CLASE = { Mix: "mix", Diagnostico: "diag", Pistas: "pistas" };
+
 async function vistaTemas() {
   const temas = await api("/api/temas");
   const progreso = t => t.tipo === "Mix"
     ? [t.wavs > 0, t.analisis > 0, t.masters > 0].filter(Boolean).length / 3
+    : t.tipo === "Pistas" ? [t.wavs > 1, t.mapas > 0, t.mapas > 1].filter(Boolean).length / 3
     : [t.wavs > 0, t.analisis > 0].filter(Boolean).length / 2;
-  const estadoTxt = t => !t.wavs ? "Falta subir el audio" : !t.analisis ? "Falta analizar"
+  const estadoTxt = t => t.tipo === "Pistas" ? (t.wavs < 2 ? "Falta subir las pistas" : !t.mapas ? "Falta hacer el mapa" : t.mapas > 1 ? "Mapa repetido" : "Mapa hecho")
+    : !t.wavs ? "Falta subir el audio" : !t.analisis ? "Falta analizar"
     : t.tipo === "Mix" && !t.masters ? "Listo para masterizar" : t.tipo === "Mix" ? "Masterizado" : "Analizado";
   vista.innerHTML = `
     <div class="hero">
@@ -334,6 +339,7 @@ async function vistaTemas() {
     <div class="nuevo">
       <button class="opcion" data-tipo="Mix"><b>Masterizar un tema</b><span>Sube el premaster de FL, elige una referencia y saca el máster.</span></button>
       <button class="opcion" data-tipo="Diagnostico"><b>Revisar una mezcla</b><span>Analiza la mezcla y pide a Claude hasta 5 ajustes concretos para FL.</span></button>
+      <button class="opcion" data-tipo="Pistas"><b>Mezclar por pistas</b><span>Sube los stems: la app te dice qué choca con qué y cómo arreglarlo en FL.</span></button>
     </div>
     <div class="panel" id="nt" hidden>
       <h2 id="nt-titulo"></h2>
@@ -346,7 +352,7 @@ async function vistaTemas() {
     <div class="fila" style="margin:26px 0 12px"><h2>Mis temas</h2><span class="tenue">${temas.length}</span></div>
     ${temas.length ? `<div class="rejilla">${temas.map(t => `
       <a class="panel tema" href="#/tema/${encodeURIComponent(t.tipo)}/${encodeURIComponent(t.nombre)}">
-        <span class="etiqueta ${t.tipo === "Mix" ? "mix" : "diag"}">${t.tipo === "Mix" ? "Máster" : "Revisión de mezcla"}</span>
+        <span class="etiqueta ${TIPO_CLASE[t.tipo]}">${TIPO_TXT[t.tipo]}</span>
         <h3>${esc(t.nombre)}</h3>
         <div class="progreso"><i style="width:${Math.round(progreso(t) * 100)}%"></i></div>
         <div class="contadores"><span>${estadoTxt(t)}</span><span class="tenue">${fecha(t.modificado)}</span></div>
@@ -357,7 +363,7 @@ async function vistaTemas() {
     tipo = b.dataset.tipo;
     vista.querySelectorAll(".opcion").forEach(x => x.classList.toggle("activa", x === b));
     $("#nt").hidden = false;
-    $("#nt-titulo").textContent = tipo === "Mix" ? "¿Cómo se llama el tema que vas a masterizar?" : "¿Cómo se llama la mezcla que quieres revisar?";
+    $("#nt-titulo").textContent = { Mix: "¿Cómo se llama el tema que vas a masterizar?", Diagnostico: "¿Cómo se llama la mezcla que quieres revisar?", Pistas: "¿Cómo se llama el tema que vas a mezclar?" }[tipo];
     $("#nt-nombre").focus();
   }));
   $("#nt-cancelar").onclick = () => { $("#nt").hidden = true; vista.querySelectorAll(".opcion").forEach(x => x.classList.remove("activa")); };
@@ -380,14 +386,16 @@ let pestanaTema = "guia";
 async function vistaTema(tipo, nombre) {
   const t = await api(`/api/tema/${encodeURIComponent(tipo)}/${encodeURIComponent(nombre)}`);
   t.refs = await api("/api/referencias").catch(() => []);
-  const pestanas = [["guia", "Paso a paso"], ["archivos", `Archivos (${t.wavs.length})`], ["analisis", `Análisis (${t.analisis.length})`],
-    ...(tipo === "Mix" ? [["master", `Másters (${t.masters.length})`]] : []), ["comparar", "Comparar"], ["versiones", "Versiones"], ["notas", "Notas"]];
+  const pestanas = tipo === "Pistas"
+    ? [["guia", "Paso a paso"], ["archivos", `Pistas (${t.wavs.length})`], ["mapa", `Mapa (${t.mapas.length})`], ["comparar", "Comparar"], ["notas", "Notas"]]
+    : [["guia", "Paso a paso"], ["archivos", `Archivos (${t.wavs.length})`], ["analisis", `Análisis (${t.analisis.length})`],
+      ...(tipo === "Mix" ? [["master", `Másters (${t.masters.length})`]] : []), ["comparar", "Comparar"], ["versiones", "Versiones"], ["notas", "Notas"]];
   if (!pestanas.some(([k]) => k === pestanaTema)) pestanaTema = "guia";
   vista.innerHTML = `
     <div class="cabecera">
       <a href="#/temas" class="tenue" style="text-decoration:none">← Mis temas</a>
       <h1>${esc(t.nombre)}</h1>
-      <span class="etiqueta ${tipo === "Mix" ? "mix" : "diag"}">${tipo === "Mix" ? "Máster" : "Revisión de mezcla"}</span>
+      <span class="etiqueta ${TIPO_CLASE[tipo]}">${TIPO_TXT[tipo]}</span>
       <div class="acciones">
         ${ESTADO.puede_abrir ? `<button id="abrir" title="Abre la carpeta del tema en tu ordenador">Abrir carpeta</button>` : ""}
       </div>
@@ -397,7 +405,7 @@ async function vistaTema(tipo, nombre) {
   vista.querySelectorAll(".pestanas button").forEach(b => (b.onclick = () => { pestanaTema = b.dataset.p; vistaTema(tipo, nombre); }));
   if ($("#abrir")) $("#abrir").onclick = () => api("/api/abrir", { method: "POST", body: { ruta: t.carpeta } }).catch(e => aviso(e.message, true));
   const c = $("#contenido");
-  ({ guia: pGuia, archivos: pArchivos, analisis: pAnalisis, master: pMaster, comparar: pComparar, versiones: pVersiones, notas: pNotas })[pestanaTema](c, t);
+  ({ guia: pGuia, mapa: pMapa, archivos: pArchivos, analisis: pAnalisis, master: pMaster, comparar: pComparar, versiones: pVersiones, notas: pNotas })[pestanaTema](c, t);
 }
 
 const recargar = t => () => vistaTema(t.tipo, t.nombre);
@@ -438,6 +446,15 @@ function pasos(t) {
   const pre = elegirPremaster(t);
   const analizado = pre && ultimoAnalisisDe(t, pre);
   const analisisAlDia = analizado && analizado.a.fecha >= pre.modificado - 1;
+  if (t.tipo === "Pistas") {
+    const m = t.mapas.at(-1);
+    return [
+      { id: "pistas", titulo: "Sube las pistas", hecho: t.wavs.length > 1, resumen: t.wavs.length ? `${t.wavs.length} pistas` : "Los stems exportados de FL" },
+      { id: "mapa", titulo: "Haz el mapa", hecho: !!m, resumen: m ? `${m.choques.length} choques, ${m.avisos.length} avisos` : "Qué choca con qué" },
+      { id: "arreglar", titulo: "Arréglalo en FL", hecho: t.mapas.length > 1, resumen: "Aplica y vuelve a mirar" },
+      { id: "amaster", titulo: "Pásalo a máster", hecho: !!localStorage.getItem("pmx:" + t.carpeta), resumen: "Exporta la mezcla y masteriza" },
+    ];
+  }
   if (t.tipo === "Mix") {
     return [
       { id: "subir", titulo: "Sube el premaster", hecho: !!pre, resumen: pre ? pre.nombre : "Tu mezcla exportada de FL" },
@@ -611,6 +628,138 @@ const PASOS_ACTIVAR = {
   repetir: (caja, t) => activarAnadir(caja, recargar(t)),
 };
 
+// ------------------------------------------------------------ mezcla por pistas
+
+const NOMBRE_ROL_P = { voz: "Voz", adlibs: "Adlibs", "808": "808", bombo: "Bombo", caja: "Caja/clap", hats: "Hats", perc: "Percusión", bajo: "Bajo", fx: "FX", melodia: "Melodía", otro: "Otro" };
+const BANDA_TXT = { sub: "sub (20–60 Hz)", graves: "graves (60–120 Hz)", "graves-medios": "graves-medios (120–250 Hz)", barro: "medios-bajos (250–500 Hz)", medios: "medios (500 Hz–2 kHz)", presencia: "presencia (2–6 kHz)", brillo: "brillo (6–12 kHz)", aire: "aire (12–20 kHz)" };
+
+async function lanzarMapa(t) {
+  try {
+    const tr = await api("/api/mapa", { method: "POST", body: { tipo: t.tipo, nombre: t.nombre } });
+    vigilar(tr, recargar(t));
+    recargar(t)();
+  } catch (e) { aviso(e.message, true); }
+}
+
+function resumenMapa(m) {
+  const malos = m.avisos.filter(a => a[0] === "mal").length;
+  const v = [];
+  if (malos) v.push(["mal", `${malos} problema(s) de exportación: arréglalos primero, cambian todo lo demás.`]);
+  const fuera = m.pistas.filter(p => p.balance);
+  v.push(fuera.length ? ["ojo", `${fuera.length} pista(s) con un volumen poco habitual para trap.`] : ["ok", "Los volúmenes están en rangos normales de trap."]);
+  v.push(m.choques.length ? ["ojo", `${m.choques.length} choque(s) entre pistas. El más fuerte: ${m.choques[0].a} ↔ ${m.choques[0].b} en ${BANDA_TXT[m.choques[0].banda]}.`]
+    : ["ok", "No hay choques fuertes entre pistas."]);
+  return v;
+}
+
+function recetaMapa(m) {
+  const items = [
+    ...m.avisos.filter(a => a[0] === "mal").map(a => a[1]),
+    ...m.pistas.filter(p => p.balance).map(p => `«${p.nombre}» (${NOMBRE_ROL_P[p.rol]}): ${p.balance.charAt(0).toLowerCase() + p.balance.slice(1)} con el fader del mixer.`),
+    ...m.choques.slice(0, 6).map(c => c.consejo),
+    ...m.avisos.filter(a => a[0] === "ojo").map(a => a[1]),
+  ];
+  return items;
+}
+
+Object.assign(PASOS, {
+  pistas: t => `
+      <h2>1. Sube las pistas</h2>
+      <p>Exporta cada pista del mixer de FL por separado (stems) y súbelas todas. La app reconoce cada una por su nombre: llámalas <b>voz, adlibs, 808, bombo, caja, hats, melodía…</b></p>
+      <ul class="consejos">
+        <li>En FL: Archivo › Exportar › WAV, marca «Split mixer tracks». Todas salen desde el compás 1, así se alinean solas.</li>
+        <li>Quita el limitador del master y deja picos por debajo de -6 dB en cada pista.</li>
+        <li>Con el procesado de cada canal, pero sin el del master.</li>
+      </ul>
+      ${panelAnadir(t.carpeta, "Añadir pistas", "Arrastra aquí todas las pistas a la vez. Nunca se sobrescribe nada.")}
+      ${t.wavs.length ? `<p class="hecho-txt">✓ ${t.wavs.length} pistas: ${t.wavs.map(w => esc(sinWav(w.nombre))).join(", ")}</p>` : ""}`,
+  mapa: t => {
+    const tr = trabajoEnCurso(t, "mapa");
+    const m = t.mapas.at(-1);
+    return `
+      <h2>2. Haz el mapa de la mezcla</h2>
+      <p>La app escucha todas las pistas juntas y te dice qué está demasiado alto o bajo para un tema de trap, qué pistas se pisan entre sí (y en qué frecuencias) y si algo se exportó mal. Tarda unos segundos.</p>
+      ${t.wavs.length < 2 ? `<p class="tenue">Primero sube al menos dos pistas.</p>` : tr ? `<p>Haciendo el mapa…</p><pre class="log" data-log="${tr.id}">${esc(tr.log.join("\n"))}</pre>`
+        : `<button class="primario grande" id="g-mapa">${m ? "Hacer el mapa otra vez" : "Hacer el mapa"}</button>`}
+      ${m ? `<h3 style="margin-top:20px">Lo que ha encontrado</h3>${listaVeredicto(resumenMapa(m))}
+        <p class="tenue">Detalle pista a pista en la pestaña <a href="#" data-pestana="mapa">Mapa</a>.</p>` : ""}`;
+  },
+  arreglar: t => {
+    const m = t.mapas.at(-1);
+    if (!m) return `<h2>3. Arréglalo en FL</h2><p class="tenue">Primero haz el mapa (paso 2).</p>`;
+    const items = recetaMapa(m);
+    const hechos = JSON.parse(localStorage.getItem("rec:" + m.carpeta) || "[]");
+    return `
+      <h2>3. Arréglalo en FL</h2>
+      <p>Tu receta, por orden de importancia. Ve marcando lo que hagas. Después vuelve a exportar las pistas que hayas cambiado, súbelas y repite el mapa para comprobar que ha mejorado.</p>
+      ${items.length ? `<div class="tareas">${items.map((x, i) => `<label class="tarea ${hechos.includes(i) ? "hecha" : ""}"><input type="checkbox" data-rec="${i}" ${hechos.includes(i) ? "checked" : ""}><span>${esc(x)}</span></label>`).join("")}</div>`
+        : `<p class="hecho-txt">✓ Nada importante que arreglar. Confía en tu oído y pasa al máster.</p>`}
+      <details class="mas"><summary>+ Subir las pistas cambiadas</summary>${panelAnadir(t.carpeta, "Subir pistas nuevas", "Si el nombre ya existe se guarda como «(2)». Borra o aparta las viejas en la carpeta del tema si no quieres que cuenten.")}</details>`;
+  },
+  amaster: t => `
+      <h2>4. Pásalo a máster</h2>
+      <p>Cuando la mezcla te convenza, exporta la mezcla completa desde FL <b>sin el limitador del master</b> y masterízala contra una referencia. Te creo un tema de máster con el mismo nombre y te llevo a él.</p>
+      <button class="primario grande" id="g-amaster">Crear el tema de máster</button>`,
+});
+
+Object.assign(PASOS_ACTIVAR, {
+  pistas: (caja, t) => activarAnadir(caja, recargar(t)),
+  mapa: (caja, t) => { const b = $("#g-mapa", caja); if (b) b.onclick = () => lanzarMapa(t); },
+  arreglar: (caja, t) => {
+    const m = t.mapas.at(-1);
+    caja.querySelectorAll("[data-rec]").forEach(i => (i.onchange = () => {
+      const sel = [...caja.querySelectorAll("[data-rec]:checked")].map(x => +x.dataset.rec);
+      localStorage.setItem("rec:" + m.carpeta, JSON.stringify(sel));
+      i.closest(".tarea").classList.toggle("hecha", i.checked);
+    }));
+    activarAnadir(caja, recargar(t));
+  },
+  amaster: (caja, t) => {
+    $("#g-amaster", caja).onclick = async () => {
+      localStorage.setItem("pmx:" + t.carpeta, "1");
+      try { await api("/api/temas", { method: "POST", body: { tipo: "Mix", nombre: t.nombre } }); }
+      catch (e) { if (!/existe/i.test(e.message)) return aviso(e.message, true); }
+      location.hash = `#/tema/Mix/${encodeURIComponent(t.nombre)}`;
+    };
+  },
+});
+
+function pMapa(c, t) {
+  const tr = trabajoEnCurso(t, "mapa");
+  if (!t.mapas.length && !tr) {
+    c.innerHTML = `<div class="panel vacio"><h2>Sin mapa todavía</h2><p>Analiza todas las pistas juntas: volúmenes, choques entre pistas y avisos de exportación.</p>
+      <button class="primario" id="m-lanzar" ${t.wavs.length > 1 ? "" : "disabled"}>Hacer el mapa</button></div>`;
+    $("#m-lanzar", c).onclick = () => lanzarMapa(t);
+    return;
+  }
+  const sel = c.dataset.sel && t.mapas.find(a => a.carpeta === c.dataset.sel) ? c.dataset.sel : t.mapas.at(-1)?.carpeta;
+  const m = t.mapas.find(x => x.carpeta === sel);
+  c.innerHTML = `
+    ${tr ? `<div class="panel"><h2>Haciendo el mapa…</h2><pre class="log" data-log="${tr.id}">${esc(tr.log.join("\n"))}</pre></div>` : ""}
+    ${m ? `<div class="fila"><select id="ver">${t.mapas.map(x => `<option value="${esc(x.carpeta)}" ${x.carpeta === sel ? "selected" : ""}>${esc(x.nombre.replace("mapa_pistas_", "Mapa "))} · ${fecha(x.fecha)}</option>`).join("")}</select>
+      <button id="m-lanzar">Hacer el mapa otra vez</button>
+      ${m.md ? `<a class="boton" href="${archivoUrl(m.md)}" download>Descargar MAPA.md (para Claude)</a>` : ""}</div>
+      ${m.avisos.length ? `<div class="panel"><h2>Avisos de exportación</h2>${listaVeredicto(m.avisos)}</div>` : ""}
+      <div class="panel">
+        <h2>Volúmenes</h2>
+        <p class="tenue">Cada pista comparada con ${m.referencia ? `la voz («${esc(m.referencia)}»)` : "la pista más fuerte"}. Los rangos son orientativos de trap actual: sirven para encontrar lo que se sale, no para mezclar por números.</p>
+        <table><tr><th>Pista</th><th>Rol</th><th class="n">Respecto a la voz</th><th class="n">Habitual</th><th class="n">Pico</th><th>Nota</th></tr>
+          ${m.pistas.map(p => `<tr><td>${esc(p.nombre)}</td><td>${NOMBRE_ROL_P[p.rol]}</td>
+            <td class="n ${p.balance ? "baja" : ""}">${p.rel == null ? "—" : (p.rel > 0 ? "+" : "") + fmt(p.rel)} dB</td>
+            <td class="n tenue">${p.rango ? `${p.rango[0]} a ${p.rango[1]}` : "—"}</td>
+            <td class="n ${p.pico > -0.3 ? "baja" : ""}">${fmt(p.pico)}</td><td>${esc(p.balance || "")}</td></tr>`).join("")}</table>
+      </div>
+      <div class="panel">
+        <h2>Choques entre pistas</h2>
+        <p class="tenue">Dos pistas fuertes en la misma zona de frecuencias a la vez se tapan y la mezcla suena turbia. Se respeta la pista más importante (voz, bombo, 808…) y se recorta la otra.</p>
+        ${m.choques.length ? `<div class="choques">${m.choques.map(ch => `<div class="choque">
+            <div class="fila"><b>${esc(ch.a)} ↔ ${esc(ch.b)}</b><span class="etiqueta">${BANDA_TXT[ch.banda]}</span><span class="tenue">${Math.round(ch.nivel * 100)} % del tiempo que suenan juntas</span></div>
+            <p>${esc(ch.consejo)}</p></div>`).join("")}</div>` : `<p class="hecho-txt">✓ No hay choques fuertes.</p>`}
+      </div>` : ""}`;
+  if ($("#ver", c)) $("#ver", c).onchange = e => { c.dataset.sel = e.target.value; pMapa(c, t); };
+  if ($("#m-lanzar", c)) $("#m-lanzar", c).onclick = () => lanzarMapa(t);
+}
+
 document.addEventListener("click", e => {
   const p = e.target.closest("[data-pestana]");
   if (!p) return;
@@ -626,7 +775,7 @@ function pArchivos(c, t) {
       <h2>Archivos del tema</h2>
       <p class="tenue">Pulsa en el tipo de cada archivo para cambiarlo: así la app sabe con qué valores compararlo.</p>
       ${t.wavs.length ? `<table><tr><th>Archivo</th><th>Tipo</th><th class="n">Duración</th><th class="n">Formato</th><th class="n">Tamaño</th><th></th></tr>
-        ${t.wavs.map(w => `<tr><td>${esc(w.nombre)}${w === pre ? ` <span class="etiqueta mix">${t.tipo === "Mix" ? "premaster" : "mezcla"}</span>` : ""}</td>
+        ${t.wavs.map(w => `<tr><td>${esc(w.nombre)}${w === pre && t.tipo !== "Pistas" ? ` <span class="etiqueta mix">${t.tipo === "Mix" ? "premaster" : "mezcla"}</span>` : ""}</td>
           <td><span class="etiqueta rol" data-nombre="${esc(sinWav(w.nombre))}">${ROLES[rolDe(sinWav(w.nombre), t)]} ↻</span></td>
           <td class="n">${duracion(w.duracion)}</td><td class="n">${w.sample_rate ? w.sample_rate / 1000 + " kHz" : ""} ${esc(w.formato || "")}</td><td class="n">${mb(w.tamano)}</td>
           <td><audio controls preload="none" src="${archivoUrl(w.ruta)}" style="height:30px"></audio></td></tr>`).join("")}</table>`
@@ -916,10 +1065,10 @@ function vistaAjustes() {
       <div class="acciones"><button id="buscar-act">Buscar actualizaciones</button></div></div>
     <div class="panel">
       <h2>Carpeta de música</h2>
-      <p class="tenue">Donde están Diagnostico, Mix y Referencias.</p>
+      <p class="tenue">Donde están Diagnostico, Mix, Pistas y Referencias.</p>
       <div class="fila"><input id="raiz" value="${esc(e.raiz)}" style="flex:1;min-width:300px"><button class="primario" id="g-raiz">Guardar</button></div>
       <div class="sep"></div>
-      <table>${["Diagnostico", "Mix", "Referencias"].map(c => `<tr><td>${c}</td><td>${e.carpetas[c] ? '<span class="sube">existe</span>' : '<span class="baja">falta</span>'}</td></tr>`).join("")}</table>
+      <table>${["Diagnostico", "Mix", "Pistas", "Referencias"].map(c => `<tr><td>${c}</td><td>${e.carpetas[c] ? '<span class="sube">existe</span>' : '<span class="baja">falta</span>'}</td></tr>`).join("")}</table>
       ${Object.values(e.carpetas).some(v => !v) && e.existe ? `<div class="sep"></div><button id="preparar">Crear las carpetas que faltan</button>` : ""}
     </div>
     <div class="panel">
@@ -1038,7 +1187,7 @@ function pintarTablero(caja, fichas, c) {
       ${col.map(f => `<a class="tarjeta" draggable="true" data-id="${esc(f.id)}" href="${fichaUrl(f)}">
         ${portada(f, "mini")}
         <span class="t-txt"><b>${esc(f.titulo)}</b>
-          <small>${f.fecha ? `${fechaCorta(dia(f.fecha))} · ` : ""}${f.tema ? (f.tema.tipo === "Mix" ? "Máster" : "Revisión") : "Idea"}</small>
+          <small>${f.fecha ? `${fechaCorta(dia(f.fecha))} · ` : ""}${f.tema ? TIPO_TXT[f.tema.tipo] : "Idea"}</small>
           ${f.fecha && e !== "publicado" ? `<small>${siguienteTarea(f)}</small>` : ""}</span></a>`).join("")}
     </div>`;
   }).join("")}</div>`;
@@ -1223,7 +1372,7 @@ async function comprobarActualizacion(forzar = false) {
     if (!d.disponible) { caja.hidden = true; return d; }
     caja.hidden = false;
     caja.innerHTML = `
-      <b>Nueva versión ${esc(d.version || "")}</b>
+      <b>${d.version && d.version !== d.actual ? `Nueva versión ${esc(d.version)}` : "Hay mejoras nuevas"}</b>
       <span class="tenue">Tienes la ${esc(d.actual)}.</span>
       ${d.notas ? `<details><summary>Novedades</summary><div class="notas">${md(d.notas)}</div></details>` : ""}
       <button class="primario" id="act-ya">Actualizar ahora</button>

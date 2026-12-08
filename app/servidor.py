@@ -27,7 +27,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 # CONGELADA = empaquetada con PyInstaller (instalador para otros PCs, sin Python ni repo)
 CONGELADA = getattr(sys, "frozen", False)
 if CONGELADA:
@@ -50,7 +50,7 @@ else:
     RAIZ_POR_DEFECTO = r"C:\Izan\IA\Claude\Musica"
     PY = [sys.executable, "-u"]
 SIN_VENTANA = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # que no parpadeen consolas en Windows
-TIPOS = ("Diagnostico", "Mix")
+TIPOS = ("Diagnostico", "Mix", "Pistas")
 PUERTO = int(os.environ.get("MIXMASTER_PUERTO", "8765"))
 
 sys.path.insert(0, str(SCRIPTS))
@@ -71,7 +71,7 @@ def raiz() -> Path:
     r = os.environ.get("MIXMASTER_RAIZ") or leer_config().get("raiz") or RAIZ_POR_DEFECTO
     p = Path(r).expanduser().resolve()
     if CONGELADA and r == RAIZ_POR_DEFECTO and not p.exists():
-        for c in ("Diagnostico", "Mix", "Referencias"):
+        for c in ("Diagnostico", "Mix", "Pistas", "Referencias"):
             (p / c).mkdir(parents=True, exist_ok=True)
     return p
 
@@ -322,9 +322,10 @@ def resumen_tema(tipo: str, d: Path):
     wavs = list(d.glob("*.wav"))
     analisis = carpetas_version(d, "analisis_salida")
     masters = carpetas_version(d, "master_matchering")
-    fechas = [p.stat().st_mtime for p in [d, *wavs, *analisis, *masters]]
+    mapas = carpetas_version(d, "mapa_pistas")
+    fechas = [p.stat().st_mtime for p in [d, *wavs, *analisis, *masters, *mapas]]
     return {"tipo": tipo, "nombre": d.name, "wavs": len(wavs), "analisis": len(analisis),
-            "masters": len(masters), "notas": (d / "notas.txt").is_file(),
+            "masters": len(masters), "mapas": len(mapas), "notas": (d / "notas.txt").is_file(),
             "modificado": max(fechas)}
 
 
@@ -386,6 +387,13 @@ def tema(tipo: str, nombre: str):
             "comparacion": comp.read_text(encoding="utf-8") if comp.is_file() else None,
             "analisis": leer_analisis(sub) if sub.is_dir() else None,
         })
+    mapas = []
+    for p in carpetas_version(d, "mapa_pistas"):
+        mj = p / "mapa.json"
+        if mj.is_file():
+            mapas.append({"carpeta": rel(p), "nombre": p.name, "fecha": p.stat().st_mtime,
+                          **json.loads(mj.read_text(encoding="utf-8")),
+                          "md": rel(p / "MAPA.md") if (p / "MAPA.md").is_file() else None})
     notas = d / "notas.txt"
     otros = sorted(x.name for x in d.iterdir()
                    if x.is_file() and x.suffix.lower() not in (".wav", ".txt"))
@@ -396,6 +404,7 @@ def tema(tipo: str, nombre: str):
         "notas": notas.read_text(encoding="utf-8", errors="replace") if notas.is_file() else "",
         "analisis": analisis,
         "masters": masters,
+        "mapas": mapas,
     }
 
 
@@ -430,6 +439,20 @@ def analizar(a: Analizar):
     cmd = [*PY, str(SCRIPTS / "analiza_mezcla.py"), *map(str, wavs), "--salida", str(salida)]
     return lanzar("analisis", f"{a.tipo}/{a.nombre}", cmd,
                   al_terminar=lambda: {"carpeta": rel(salida)})
+
+
+@app.post("/api/mapa")
+def mapa(a: Analizar):
+    """Mapa de la mezcla por pistas: volúmenes, choques entre pistas y avisos de exportación."""
+    d = carpeta_tema(a.tipo, a.nombre)
+    wavs = sorted(d.glob("*.wav"))
+    if a.archivos:
+        wavs = [w for w in wavs if w.name in set(a.archivos)]
+    if len(wavs) < 2:
+        raise HTTPException(400, "Sube al menos dos pistas")
+    salida = siguiente_carpeta(d, "mapa_pistas")
+    cmd = [*PY, str(SCRIPTS / "mapa_pistas.py"), *map(str, wavs), "--salida", str(salida)]
+    return lanzar("mapa", f"{a.tipo}/{a.nombre}", cmd, al_terminar=lambda: {"carpeta": rel(salida)})
 
 
 class Master(BaseModel):
@@ -741,7 +764,7 @@ def nueva_ficha(f: Ficha):
 def editar_ficha(fid: str, f: Ficha):
     c = leer_catalogo()
     fichas = c.setdefault("fichas", {})
-    if fid not in fichas and not re.fullmatch(r"(Mix|Diagnostico)/[^/]+", fid):
+    if fid not in fichas and not re.fullmatch(r"(Mix|Diagnostico|Pistas)/[^/]+", fid):
         raise HTTPException(404, "No existe esa ficha")
     ficha = fichas.setdefault(fid, {"titulo": fid.split("/", 1)[1], "creado": time.time()})
     for k, v in f.datos.items():

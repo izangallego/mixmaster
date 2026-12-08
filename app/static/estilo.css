@@ -321,3 +321,8 @@ pre.log { background: #090b0e; border: 1px solid var(--borde); border-radius: 8p
 .embeds { display: grid; gap: 10px; margin-top: 12px; }
 .embed { width: 100%; border: 0; border-radius: 12px; background: var(--panel2); }
 .embed.video { aspect-ratio: 16 / 9; height: auto; }
+.etiqueta.pistas { color: #b993ff; border-color: #4b3a73; }
+.choques { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.choque { background: var(--panel2); border-radius: 9px; padding: 10px 12px; border-left: 3px solid var(--ojo); }
+.choque p { margin: 6px 0 0; font-size: 13px; color: #c9cdd6; }
+.nuevo { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
