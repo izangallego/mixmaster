@@ -5,7 +5,7 @@ name: Instalador Mac
 on:
   workflow_dispatch:
   push:
-    paths: ["app/**", "scripts/**", "empaquetar/**", ".github/workflows/mac.yml"]
+    paths: ["app/**", "scripts/**", "empaquetar/**", ".github/workflows/mac.yml", "!**/*.md"]
 
 jobs:
   mac:
