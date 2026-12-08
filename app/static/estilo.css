@@ -255,3 +255,13 @@ pre.log { background: #090b0e; border: 1px solid var(--borde); border-radius: 8p
 .ayuda { display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--borde); font-size: 9px; margin-left: 3px; cursor: help; }
 .medida[title] { cursor: help; }
 .rejilla > .panel { margin-top: 0; }
+
+/* actualización */
+.actualizacion { display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: 10px; font-size: 12px;
+  background: color-mix(in srgb, var(--acento) 10%, var(--panel2)); border: 1px solid color-mix(in srgb, var(--acento) 45%, var(--borde)); }
+.actualizacion b { font-size: 13px; }
+.actualizacion summary { cursor: pointer; color: var(--tenue); }
+.actualizacion .notas { max-height: 160px; overflow: auto; font-size: 11px; }
+.actualizacion .notas ul { padding-left: 16px; margin: 4px 0; }
+.actualizacion .barra { height: 4px; border-radius: 2px; background: var(--borde); overflow: hidden; }
+.actualizacion .barra i { display: block; height: 100%; width: 0; background: var(--acento); transition: width .3s; }

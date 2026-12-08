@@ -1,6 +1,8 @@
 ; Inno Setup: instalador de MixMaster para cualquier PC con Windows 10/11.
 ; Sin permisos de administrador: se instala en la carpeta del usuario.
-#define Version "0.3.0"
+#ifndef Version
+  #define Version "0.4.0"
+#endif
 
 [Setup]
 AppId={{8E4F6C2A-5B1D-4C7E-9A3F-6D2B1E0C9A71}
@@ -34,3 +36,5 @@ Name: "{autodesktop}\MixMaster"; Filename: "{app}\MixMaster.exe"; Tasks: escrito
 
 [Run]
 Filename: "{app}\MixMaster.exe"; Description: "Abrir MixMaster"; Flags: nowait postinstall skipifsilent
+; actualización automática (instalador en silencio): volver a abrir la app
+Filename: "{app}\MixMaster.exe"; Flags: nowait; Check: WizardSilent

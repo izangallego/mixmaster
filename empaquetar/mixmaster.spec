@@ -1,12 +1,14 @@
 # PyInstaller: MixMaster.exe con todo dentro (Python, librerías, ffmpeg, interfaz y scripts).
 # Windows: empaquetar\construir.bat. Mac: .github/workflows/mac.yml (crea MixMaster.app).
+import os
+import re
 import sys
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 datas = [("../app/static", "app/static"), ("../app/mixmaster.ico", "app"),
          ("../app/descargar.py", "app"), ("../scripts/analiza_mezcla.py", "scripts"),
          ("../scripts/compara_matchering.py", "scripts")]
-binaries, hidden = [], ["servidor", "uvicorn.logging", "uvicorn.loops.auto", "uvicorn.protocols.http.auto",
+binaries, hidden = [], ["servidor", "actualizar", "uvicorn.logging", "uvicorn.loops.auto", "uvicorn.protocols.http.auto",
                         "uvicorn.protocols.websockets.auto", "uvicorn.lifespan.on", "multipart",
                         "pyloudnorm", "soundfile", "scipy.signal", "matplotlib.backends.backend_agg"]
 for paquete in ("matchering", "soundfile", "imageio_ffmpeg", "webview", "pyloudnorm", "resampy"):
@@ -17,6 +19,7 @@ for paquete in ("matchering", "soundfile", "imageio_ffmpeg", "webview", "pyloudn
         pass
 hidden += collect_submodules("yt_dlp")
 
+VERSION = re.search(r'^VERSION = "([^"]+)"', open(os.path.join(SPECPATH, "..", "app", "servidor.py"), encoding="utf-8").read(), re.M).group(1)
 a = Analysis(["../app/escritorio.py"], pathex=["../app", "../scripts"], binaries=binaries,
              datas=datas, hiddenimports=hidden, excludes=["tkinter", "PyQt5", "PyQt6", "PySide2", "PySide6"])
 pyz = PYZ(a.pure)
@@ -26,5 +29,5 @@ exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="MixMaster", console=F
 coll = COLLECT(exe, a.binaries, a.datas, name="MixMaster", upx=False)
 if sys.platform == "darwin":
     app = BUNDLE(coll, name="MixMaster.app", icon=icono, bundle_identifier="com.izangallego.mixmaster",
-                 info_plist={"CFBundleShortVersionString": "0.3.0", "NSHighResolutionCapable": True,
+                 info_plist={"CFBundleShortVersionString": VERSION, "NSHighResolutionCapable": True,
                              "LSMinimumSystemVersion": "11.0"})

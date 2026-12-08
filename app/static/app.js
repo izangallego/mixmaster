@@ -912,7 +912,8 @@ function vistaExportar() {
 function vistaAjustes() {
   const e = ESTADO;
   vista.innerHTML = `
-    <div class="cabecera"><h1>Ajustes</h1><span class="tenue">MixMaster ${esc(e.version)}</span></div>
+    <div class="cabecera"><h1>Ajustes</h1><span class="tenue">MixMaster ${esc(e.version)}</span>
+      <div class="acciones"><button id="buscar-act">Buscar actualizaciones</button></div></div>
     <div class="panel">
       <h2>Carpeta de música</h2>
       <p class="tenue">Donde están Diagnostico, Mix y Referencias.</p>
@@ -926,12 +927,59 @@ function vistaAjustes() {
       <table>${Object.entries(e.dependencias).map(([k, v]) => `<tr><td class="mono">${k}</td><td>${v ? '<span class="sube">instalada</span>' : '<span class="baja">falta</span>'}</td></tr>`).join("")}</table>
       ${Object.values(e.dependencias).some(v => !v) ? `<p class="tenue">Cierra la app y vuelve a abrir <span class="mono">iniciar.bat</span>: instala lo que falte.</p>` : ""}
     </div>`;
+  $("#buscar-act").onclick = async () => {
+    const b = $("#buscar-act"); b.disabled = true; b.textContent = "Buscando…";
+    const d = await comprobarActualizacion(true);
+    b.disabled = false; b.textContent = "Buscar actualizaciones";
+    if (d.error) aviso(d.error, true);
+    else if (!d.disponible) aviso(`Ya tienes la última versión (${d.actual})`);
+    else aviso("Hay una versión nueva: mira el aviso del menú de la izquierda");
+  };
   $("#g-raiz").onclick = async () => {
     try { ESTADO = await api("/api/config", { method: "POST", body: { raiz: $("#raiz").value } }); aviso("Carpeta guardada"); vistaAjustes(); }
     catch (er) { aviso(er.message, true); }
   };
   if ($("#preparar")) $("#preparar").onclick = async () => { ESTADO = await api("/api/preparar", { method: "POST" }); vistaAjustes(); };
 }
+
+// ------------------------------------------------------------ actualización automática
+
+async function comprobarActualizacion(forzar = false) {
+  const caja = $("#actualizacion");
+  try {
+    const d = await api(`/api/actualizacion${forzar ? "?forzar=true" : ""}`);
+    if (!d.disponible) { caja.hidden = true; return d; }
+    caja.hidden = false;
+    caja.innerHTML = `
+      <b>Nueva versión ${esc(d.version || "")}</b>
+      <span class="tenue">Tienes la ${esc(d.actual)}.</span>
+      ${d.notas ? `<details><summary>Novedades</summary><div class="notas">${md(d.notas)}</div></details>` : ""}
+      <button class="primario" id="act-ya">Actualizar ahora</button>
+      <div class="barra" hidden><i></i></div><small class="act-msg"></small>`;
+    $("#act-ya").onclick = actualizarYa;
+    return d;
+  } catch (e) { return { error: e.message }; }
+}
+
+async function actualizarYa() {
+  const caja = $("#actualizacion");
+  const msg = $(".act-msg", caja), barra = $(".barra", caja), boton = $("#act-ya", caja);
+  try {
+    await api("/api/actualizar", { method: "POST" });
+  } catch (e) { return aviso(e.message, true); }
+  boton.disabled = true; barra.hidden = false;
+  const paso = async () => {
+    const e = await api("/api/actualizar").catch(() => null);
+    if (!e) { msg.textContent = "Reiniciando MixMaster…"; return; }
+    $("i", barra).style.width = (e.progreso || 0) + "%";
+    msg.textContent = e.mensaje || "";
+    if (e.fase === "error") { boton.disabled = false; return aviso(e.mensaje, true); }
+    setTimeout(paso, 700);
+  };
+  paso();
+}
+
+setTimeout(() => comprobarActualizacion(), 2500);
 
 // ------------------------------------------------------------ router
 
