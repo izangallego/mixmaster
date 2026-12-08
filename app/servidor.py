@@ -660,6 +660,138 @@ def _url(s):
     return quote(s)
 
 
+# ---------------------------------------------------------------- catálogo y lanzamientos
+# Se guarda en <carpeta de música>/catalogo.json: va con tu música y no depende de ninguna web.
+
+ESTADOS = ["idea", "mezcla", "master", "listo", "programado", "publicado"]
+CAMPOS_FICHA = {"titulo", "estado", "fecha", "artistas", "productores", "bpm", "tono", "genero",
+                "distribuidora", "isrc", "upc", "letra", "notas", "enlaces", "tareas", "master", "portada", "oculto"}
+
+
+def ruta_catalogo() -> Path:
+    return raiz() / "catalogo.json"
+
+
+def leer_catalogo():
+    p = ruta_catalogo()
+    if p.is_file():
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            # nunca perder el catálogo por un archivo dañado: se aparta y se empieza otro
+            p.rename(ruta_libre(p.parent, "catalogo_danado.json"))
+    return {"fichas": {}, "cuentas": {}}
+
+
+def guardar_catalogo(c):
+    p = ruta_catalogo()
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(c, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(p)
+
+
+def estado_sugerido(t):
+    if t["tipo"] == "Mix" and t["masters"]:
+        return "master"
+    return "mezcla" if t["wavs"] else "idea"
+
+
+@app.get("/api/catalogo")
+def catalogo():
+    c = leer_catalogo()
+    fichas = c.setdefault("fichas", {})
+    # Cada tema de MixMaster aparece solo en el catálogo
+    for t in temas():
+        fid = f"{t['tipo']}/{t['nombre']}"
+        f = fichas.get(fid)
+        if f is None:
+            fichas[fid] = {"titulo": t["nombre"], "creado": time.time()}
+            f = fichas[fid]
+        f["tema"] = {"tipo": t["tipo"], "nombre": t["nombre"], "wavs": t["wavs"], "masters": t["masters"]}
+        f["sugerido"] = estado_sugerido(t)
+    out = []
+    for fid, f in fichas.items():
+        f = dict(f, id=fid)
+        f.setdefault("estado", f.get("sugerido", "idea"))
+        out.append(f)
+    return {"fichas": [f for f in out if not f.get("oculto")], "ocultas": sum(1 for f in out if f.get("oculto")),
+            "cuentas": c.get("cuentas", {}), "estados": ESTADOS}
+
+
+class Ficha(BaseModel):
+    datos: dict
+
+
+@app.post("/api/catalogo")
+def nueva_ficha(f: Ficha):
+    titulo = str(f.datos.get("titulo") or "").strip()
+    if not titulo:
+        raise HTTPException(400, "Ponle título")
+    c = leer_catalogo()
+    fichas = c.setdefault("fichas", {})
+    fid = "idea/" + uuid.uuid4().hex[:8]
+    fichas[fid] = {k: v for k, v in f.datos.items() if k in CAMPOS_FICHA}
+    fichas[fid].update(titulo=titulo, creado=time.time())
+    fichas[fid].setdefault("estado", "idea")
+    guardar_catalogo(c)
+    return dict(fichas[fid], id=fid)
+
+
+@app.put("/api/catalogo/{fid:path}")
+def editar_ficha(fid: str, f: Ficha):
+    c = leer_catalogo()
+    fichas = c.setdefault("fichas", {})
+    if fid not in fichas and not re.fullmatch(r"(Mix|Diagnostico)/[^/]+", fid):
+        raise HTTPException(404, "No existe esa ficha")
+    ficha = fichas.setdefault(fid, {"titulo": fid.split("/", 1)[1], "creado": time.time()})
+    for k, v in f.datos.items():
+        if k in CAMPOS_FICHA:
+            ficha[k] = v
+    if ficha.get("estado") and ficha["estado"] not in ESTADOS:
+        raise HTTPException(400, "Estado no válido")
+    guardar_catalogo(c)
+    return dict(ficha, id=fid)
+
+
+@app.delete("/api/catalogo/{fid:path}")
+def borrar_ficha(fid: str):
+    """Quita la ficha del catálogo. Nunca borra audio ni carpetas: los temas de MixMaster solo se ocultan."""
+    c = leer_catalogo()
+    fichas = c.setdefault("fichas", {})
+    if fid.startswith("idea/"):
+        fichas.pop(fid, None)
+    elif fid in fichas:
+        fichas[fid]["oculto"] = True
+    guardar_catalogo(c)
+    return {"ok": True}
+
+
+@app.post("/api/portada")
+def subir_portada(ficha: str, archivo: UploadFile = File(...)):
+    import shutil
+    ext = Path(archivo.filename or "").suffix.lower()
+    if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+        raise HTTPException(400, "La portada tiene que ser JPG, PNG o WEBP")
+    carpeta = raiz() / "Catalogo" / "portadas"
+    carpeta.mkdir(parents=True, exist_ok=True)
+    destino = ruta_libre(carpeta, nombre_seguro(re.sub(r"[/\\]", "_", ficha)) + ext)
+    with open(destino, "wb") as out:
+        shutil.copyfileobj(archivo.file, out)
+    return {"ruta": rel(destino)}
+
+
+class Cuentas(BaseModel):
+    cuentas: dict
+
+
+@app.put("/api/cuentas")
+def guardar_cuentas(cu: Cuentas):
+    c = leer_catalogo()
+    c["cuentas"] = {k: str(v).strip() for k, v in cu.cuentas.items() if k in ("spotify", "youtube", "soundcloud", "apple", "instagram", "tiktok", "distribuidora")}
+    guardar_catalogo(c)
+    return c["cuentas"]
+
+
 @app.exception_handler(HTTPException)
 def error_http(_, exc: HTTPException):
     return JSONResponse({"error": exc.detail}, status_code=exc.status_code)

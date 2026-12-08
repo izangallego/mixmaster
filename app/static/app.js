@@ -942,6 +942,278 @@ function vistaAjustes() {
   if ($("#preparar")) $("#preparar").onclick = async () => { ESTADO = await api("/api/preparar", { method: "POST" }); vistaAjustes(); };
 }
 
+// ------------------------------------------------------------ catálogo y lanzamientos
+
+const NOMBRE_ESTADO = { idea: "Idea", mezcla: "En mezcla", master: "Masterizado", listo: "Listo para salir", programado: "Programado", publicado: "Publicado" };
+const AYUDA_ESTADO = {
+  idea: "Beats o maquetas que quieres terminar.",
+  mezcla: "Tienes el audio y estás mezclando.",
+  master: "Ya tiene máster; falta decidir si es el final.",
+  listo: "Máster, portada y datos listos, sin fecha.",
+  programado: "Subido a la distribuidora con fecha.",
+  publicado: "Ya está en las plataformas.",
+};
+
+// Tareas de un lanzamiento: [clave, tarea, días respecto a la salida, cómo hacerla]
+const TAREAS = [
+  ["master", "Máster final elegido", -28, "Escucha los másters en el comparador del tema y quédate con uno."],
+  ["portada", "Portada lista (3000×3000 px)", -28, "JPG o PNG cuadrado. Sin logos de plataformas ni texto diminuto: las distribuidoras lo rechazan."],
+  ["metadatos", "Datos completos", -25, "Título exacto, artistas, productores, género y letra. Si hay featuring, decide cómo aparece cada uno."],
+  ["distribuidora", "Subido a la distribuidora", -21, "Con 3–4 semanas de margen llega a todas las tiendas a la vez y te deja hacer el pitch."],
+  ["pitch", "Pitch a playlists de Spotify", -14, "Spotify for Artists › Música › Próximos lanzamientos. Mínimo 7 días antes; mejor con 2–4 semanas."],
+  ["presave", "Enlace de pre-save en la bio", -10, "La mayoría de distribuidoras te dan uno al subir el tema."],
+  ["snippet", "Snippet para redes", -7, "15–30 s del mejor momento, en vertical, para TikTok, Reels y Shorts."],
+  ["anuncio", "Anunciar la fecha", -5, "Portada y fecha en historias y en un post."],
+  ["salida", "Día de salida: compartir enlaces", 0, "Pega abajo los enlaces de Spotify, YouTube y SoundCloud y compártelos."],
+  ["revision", "Revisar cómo va", 7, "Una semana después: oyentes, guardados y de dónde vienen en Spotify for Artists."],
+];
+
+const hoy = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+const dia = s => { const [a, m, d] = s.split("-").map(Number); return new Date(a, m - 1, d); };
+const masDias = (f, n) => { const d = new Date(f); d.setDate(d.getDate() + n); return d; };
+const diasHasta = f => Math.round((f - hoy()) / 86400000);
+const fechaCorta = d => d.toLocaleDateString("es-ES", { day: "numeric", month: "short" });
+const fechaLarga = d => d.toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
+const cuenta = n => n === 0 ? "hoy" : n === 1 ? "mañana" : n > 0 ? `en ${n} días` : n === -1 ? "ayer" : `hace ${-n} días`;
+
+function tareasDe(f) {
+  if (!f.fecha) return [];
+  const salida = dia(f.fecha);
+  return TAREAS.map(([k, t, n, como]) => ({ k, t, como, fecha: masDias(salida, n), hecha: !!f.tareas?.[k] }));
+}
+
+function siguienteTarea(f) {
+  const t = tareasDe(f).find(x => !x.hecha);
+  if (!t) return "";
+  const n = diasHasta(t.fecha);
+  return `<span class="${n < 0 ? "baja" : n <= 3 ? "ojo-txt" : "tenue"}">${esc(t.t)} · ${cuenta(n)}</span>`;
+}
+
+const fichaUrl = f => `#/ficha/${encodeURIComponent(f.id)}`;
+const portada = (f, cls = "") => f.portada ? `<img class="portada ${cls}" src="${archivoUrl(f.portada)}" alt="">`
+  : `<span class="portada vacia ${cls}">${esc((f.titulo || "?").slice(0, 1).toUpperCase())}</span>`;
+
+let modoCatalogo = localStorage.getItem("modoCatalogo") || "tablero";
+
+async function vistaCatalogo() {
+  const c = await api("/api/catalogo");
+  const fichas = c.fichas;
+  vista.innerHTML = `
+    <div class="cabecera">
+      <h1>Catálogo</h1>
+      <div class="segmentos">
+        <button data-m="tablero" class="${modoCatalogo === "tablero" ? "activa" : ""}">Tablero</button>
+        <button data-m="calendario" class="${modoCatalogo === "calendario" ? "activa" : ""}">Lanzamientos</button>
+      </div>
+      <div class="acciones"><button class="primario" id="nueva-idea">+ Nueva idea</button></div>
+    </div>
+    <p class="tenue intro">${modoCatalogo === "tablero"
+      ? "Todos tus temas, de la idea a publicado. Los temas de MixMaster aparecen solos; arrastra una tarjeta a otra columna para cambiar su estado."
+      : "Tus próximos lanzamientos con la cuenta atrás y lo que toca hacer en cada uno. Pon fecha a un tema en su ficha para que aparezca aquí."}</p>
+    <div class="panel" id="ni" hidden>
+      <div class="fila"><input id="ni-titulo" placeholder="Título de la idea o del tema" style="flex:1;min-width:240px">
+        <button class="primario" id="ni-crear">Añadir</button><button id="ni-cancelar">Cancelar</button></div>
+    </div>
+    <div id="cat"></div>`;
+  vista.querySelectorAll(".segmentos button").forEach(b => (b.onclick = () => { modoCatalogo = b.dataset.m; localStorage.setItem("modoCatalogo", modoCatalogo); vistaCatalogo(); }));
+  $("#nueva-idea").onclick = () => { $("#ni").hidden = false; $("#ni-titulo").focus(); };
+  $("#ni-cancelar").onclick = () => ($("#ni").hidden = true);
+  const crear = async () => {
+    try {
+      const f = await api("/api/catalogo", { method: "POST", body: { datos: { titulo: $("#ni-titulo").value } } });
+      location.hash = fichaUrl(f);
+    } catch (e) { aviso(e.message, true); }
+  };
+  $("#ni-crear").onclick = crear;
+  $("#ni-titulo").onkeydown = e => { if (e.key === "Enter") crear(); };
+  (modoCatalogo === "tablero" ? pintarTablero : pintarCalendario)($("#cat"), fichas, c);
+}
+
+function pintarTablero(caja, fichas, c) {
+  caja.innerHTML = `<div class="tablero">${c.estados.map(e => {
+    const col = fichas.filter(f => f.estado === e).sort((a, b) => (a.fecha || "9").localeCompare(b.fecha || "9"));
+    return `<div class="columna" data-estado="${e}">
+      <div class="col-cab"><b>${NOMBRE_ESTADO[e]}</b><span class="tenue">${col.length}</span></div>
+      <small class="tenue col-ayuda">${AYUDA_ESTADO[e]}</small>
+      ${col.map(f => `<a class="tarjeta" draggable="true" data-id="${esc(f.id)}" href="${fichaUrl(f)}">
+        ${portada(f, "mini")}
+        <span class="t-txt"><b>${esc(f.titulo)}</b>
+          <small>${f.fecha ? `${fechaCorta(dia(f.fecha))} · ` : ""}${f.tema ? (f.tema.tipo === "Mix" ? "Máster" : "Revisión") : "Idea"}</small>
+          ${f.fecha && e !== "publicado" ? `<small>${siguienteTarea(f)}</small>` : ""}</span></a>`).join("")}
+    </div>`;
+  }).join("")}</div>`;
+  caja.querySelectorAll(".tarjeta").forEach(t => (t.ondragstart = ev => ev.dataTransfer.setData("text/plain", t.dataset.id)));
+  caja.querySelectorAll(".columna").forEach(col => {
+    col.ondragover = ev => { ev.preventDefault(); col.classList.add("encima"); };
+    col.ondragleave = () => col.classList.remove("encima");
+    col.ondrop = async ev => {
+      ev.preventDefault(); col.classList.remove("encima");
+      const id = ev.dataTransfer.getData("text/plain");
+      try { await api(`/api/catalogo/${encodeURIComponent(id)}`, { method: "PUT", body: { datos: { estado: col.dataset.estado } } }); vistaCatalogo(); }
+      catch (e) { aviso(e.message, true); }
+    };
+  });
+}
+
+function pintarCalendario(caja, fichas) {
+  const con = fichas.filter(f => f.fecha).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const proximos = con.filter(f => diasHasta(dia(f.fecha)) >= -7 && f.estado !== "publicado" || diasHasta(dia(f.fecha)) >= 0);
+  const pasados = con.filter(f => !proximos.includes(f)).reverse();
+  const sinFecha = fichas.filter(f => !f.fecha && ["master", "listo"].includes(f.estado));
+  caja.innerHTML = `
+    ${proximos.length ? proximos.map(f => {
+      const n = diasHasta(dia(f.fecha));
+      const ts = tareasDe(f);
+      const pend = ts.filter(t => !t.hecha);
+      const atrasadas = pend.filter(t => diasHasta(t.fecha) < 0);
+      return `<a class="panel lanzamiento" href="${fichaUrl(f)}">
+        ${portada(f)}
+        <div class="l-txt">
+          <div class="fila"><h2>${esc(f.titulo)}</h2><span class="etiqueta">${NOMBRE_ESTADO[f.estado]}</span></div>
+          <div class="tenue">${fechaLarga(dia(f.fecha))}</div>
+          <div class="progreso"><i style="width:${Math.round(100 * (ts.length - pend.length) / ts.length)}%"></i></div>
+          <small>${ts.length - pend.length} de ${ts.length} tareas hechas${atrasadas.length ? ` · <span class="baja">${atrasadas.length} atrasada(s)</span>` : ""}</small>
+          ${pend[0] ? `<small>Siguiente: ${siguienteTarea(f)}</small>` : `<small class="sube">Todo hecho</small>`}
+        </div>
+        <div class="cuenta-atras"><b>${n > 0 ? n : n === 0 ? "¡Hoy!" : "Fuera"}</b><small>${n > 0 ? (n === 1 ? "día" : "días") : n < 0 ? cuenta(n) : "sale hoy"}</small></div>
+      </a>`;
+    }).join("") : `<div class="panel vacio"><h2>No hay lanzamientos con fecha</h2>Abre un tema del catálogo y ponle fecha de salida: aquí verás la cuenta atrás y qué hacer cada semana.</div>`}
+    ${sinFecha.length ? `<h3 class="sub">Listos para ponerles fecha</h3><div class="fila">${sinFecha.map(f => `<a class="boton" href="${fichaUrl(f)}">${esc(f.titulo)}</a>`).join("")}</div>` : ""}
+    ${pasados.length ? `<h3 class="sub">Ya publicados</h3><div class="fila">${pasados.map(f => `<a class="boton" href="${fichaUrl(f)}">${esc(f.titulo)} · ${fechaCorta(dia(f.fecha))}</a>`).join("")}</div>` : ""}`;
+}
+
+const ENLACES = [["spotify", "Spotify"], ["youtube", "YouTube"], ["soundcloud", "SoundCloud"], ["apple", "Apple Music"]];
+
+function incrustado(tipo, url) {
+  if (!url) return "";
+  try {
+    const u = new URL(url);
+    if (tipo === "spotify" && /spotify\.com$/.test(u.hostname)) {
+      const m = u.pathname.match(/(track|album|artist|playlist)\/([A-Za-z0-9]+)/);
+      if (m) return `<iframe class="embed" src="https://open.spotify.com/embed/${m[1]}/${m[2]}" height="${m[1] === "track" ? 152 : 352}" allow="encrypted-media" loading="lazy"></iframe>`;
+    }
+    if (tipo === "youtube") {
+      const id = u.hostname === "youtu.be" ? u.pathname.slice(1) : u.searchParams.get("v") || (u.pathname.match(/\/(shorts|embed)\/([\w-]+)/) || [])[2];
+      if (id) return `<iframe class="embed video" src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}" allowfullscreen loading="lazy"></iframe>`;
+    }
+    if (tipo === "soundcloud" && /soundcloud\.com$/.test(u.hostname)) {
+      return `<iframe class="embed" height="166" src="https://w.soundcloud.com/player/?url=${encodeURIComponent(url)}&color=%23ffb020&visual=false" loading="lazy"></iframe>`;
+    }
+  } catch { }
+  return "";
+}
+
+async function vistaFicha(id) {
+  const c = await api("/api/catalogo");
+  const f = c.fichas.find(x => x.id === id);
+  if (!f) { vista.innerHTML = `<div class="panel vacio"><h2>No encuentro esa ficha</h2><a href="#/catalogo">Volver al catálogo</a></div>`; return; }
+  f.tareas = f.tareas || {}; f.enlaces = f.enlaces || {};
+  const guardar = async datos => {
+    try { Object.assign(f, await api(`/api/catalogo/${encodeURIComponent(id)}`, { method: "PUT", body: { datos } })); aviso("Guardado"); }
+    catch (e) { aviso(e.message, true); }
+  };
+  const campo = (k, nombre, ph = "", tipo = "text") => `<label>${nombre}<input data-k="${k}" type="${tipo}" value="${esc(f[k] ?? "")}" placeholder="${esc(ph)}"></label>`;
+  const ts = tareasDe(f);
+  vista.innerHTML = `
+    <div class="cabecera">
+      <a href="#/catalogo" class="tenue" style="text-decoration:none">← Catálogo</a>
+      <div class="acciones">
+        ${f.tema ? `<a class="boton" href="#/tema/${encodeURIComponent(f.tema.tipo)}/${encodeURIComponent(f.tema.nombre)}">Abrir el tema en MixMaster</a>` : ""}
+        <button id="quitar">${f.tema ? "Ocultar del catálogo" : "Borrar idea"}</button>
+      </div>
+    </div>
+    <div class="ficha-cab">
+      <label class="portada-zona" title="Cambiar portada">${portada(f, "grande")}<input type="file" accept="image/png,image/jpeg,image/webp" hidden><small id="portada-info" class="tenue">${f.portada ? "Cambiar portada" : "Añadir portada"}</small></label>
+      <div class="ficha-txt">
+        <input class="titulo-grande" data-k="titulo" value="${esc(f.titulo)}">
+        <div class="fila">
+          <label>Estado<select data-k="estado">${c.estados.map(e => `<option value="${e}" ${e === f.estado ? "selected" : ""}>${NOMBRE_ESTADO[e]}</option>`).join("")}</select></label>
+          <label>Fecha de salida<input data-k="fecha" type="date" value="${esc(f.fecha || "")}"></label>
+          ${f.fecha ? `<span class="cuenta-txt">${diasHasta(dia(f.fecha)) >= 0 ? `Sale ${cuenta(diasHasta(dia(f.fecha)))}` : `Salió ${cuenta(diasHasta(dia(f.fecha)))}`}</span>` : ""}
+        </div>
+        ${f.tema && f.sugerido && f.sugerido !== f.estado && ESTADOS_ORDEN(f.sugerido) > ESTADOS_ORDEN(f.estado) ? `<p class="tenue">MixMaster dice que ya está «${NOMBRE_ESTADO[f.sugerido]}». <a href="#" id="aplicar-sug">Cambiar</a></p>` : ""}
+      </div>
+    </div>
+    <div class="ficha-cuerpo">
+      <div>
+        <div class="panel">
+          <h2>Plan de lanzamiento</h2>
+          ${f.fecha ? `<p class="tenue">Fechas calculadas desde el día de salida. Marca cada tarea cuando la hagas.</p>
+            <div class="tareas">${ts.map(t => {
+              const n = diasHasta(t.fecha);
+              return `<label class="tarea ${t.hecha ? "hecha" : n < 0 ? "atrasada" : ""}"><input type="checkbox" data-t="${t.k}" ${t.hecha ? "checked" : ""}>
+                <span><b>${esc(t.t)}</b><small>${esc(t.como)}</small></span><span class="t-fecha">${fechaCorta(t.fecha)}<small>${t.hecha ? "hecho" : cuenta(n)}</small></span></label>`;
+            }).join("")}</div>`
+            : `<p class="tenue">Pon una fecha de salida arriba y te preparo el plan: qué hacer 4 semanas antes, 2 semanas antes, el día de salida y la semana después.</p>`}
+        </div>
+        <div class="panel">
+          <h2>Enlaces</h2>
+          <p class="tenue">Cuando el tema esté fuera, pega aquí sus enlaces: verás el reproductor de cada plataforma.</p>
+          <div class="rejilla-campos">${ENLACES.map(([k, n]) => `<label>${n}<input data-e="${k}" value="${esc(f.enlaces[k] || "")}" placeholder="https://…"></label>`).join("")}</div>
+          <div class="embeds">${ENLACES.map(([k]) => incrustado(k, f.enlaces[k])).join("")}</div>
+        </div>
+      </div>
+      <div>
+        <div class="panel">
+          <h2>Datos del tema</h2>
+          <div class="rejilla-campos">
+            ${campo("artistas", "Artistas", "Tú, feat. …")}${campo("productores", "Productores")}
+            ${campo("genero", "Género", "Trap, rage, pluggnb…")}${campo("bpm", "BPM", "", "number")}
+            ${campo("tono", "Tonalidad", "Do# menor")}${campo("distribuidora", "Distribuidora", "DistroKid, Amuse…")}
+            ${campo("isrc", "ISRC", "Te lo da la distribuidora")}${campo("upc", "UPC", "Te lo da la distribuidora")}
+          </div>
+        </div>
+        <div class="panel">
+          <h2>Letra y notas</h2>
+          <label>Letra<textarea data-k="letra" style="min-height:140px">${esc(f.letra || "")}</textarea></label>
+          <div class="sep"></div>
+          <label>Notas<textarea data-k="notas" style="min-height:90px">${esc(f.notas || "")}</textarea></label>
+        </div>
+      </div>
+    </div>`;
+  vista.querySelectorAll("[data-k]").forEach(el => (el.onchange = async () => {
+    const v = el.type === "number" ? (el.value ? Number(el.value) : null) : el.value;
+    await guardar({ [el.dataset.k]: v });
+    if (["fecha", "estado", "titulo"].includes(el.dataset.k)) vistaFicha(id);
+  }));
+  vista.querySelectorAll("[data-t]").forEach(el => (el.onchange = async () => {
+    f.tareas[el.dataset.t] = el.checked;
+    await guardar({ tareas: f.tareas });
+    vistaFicha(id);
+  }));
+  vista.querySelectorAll("[data-e]").forEach(el => (el.onchange = async () => {
+    f.enlaces[el.dataset.e] = el.value.trim();
+    await guardar({ enlaces: f.enlaces });
+    vistaFicha(id);
+  }));
+  if ($("#aplicar-sug")) $("#aplicar-sug").onclick = async e => { e.preventDefault(); await guardar({ estado: f.sugerido }); vistaFicha(id); };
+  $("#quitar").onclick = async () => {
+    await api(`/api/catalogo/${encodeURIComponent(id)}`, { method: "DELETE" });
+    aviso(f.tema ? "Oculto del catálogo (el tema y su audio siguen en MixMaster)" : "Idea borrada");
+    location.hash = "#/catalogo";
+  };
+  $(".portada-zona input").onchange = async ev => {
+    const file = ev.target.files[0];
+    if (!file) return;
+    const img = new Image();
+    img.src = URL.createObjectURL(file);
+    await img.decode().catch(() => { });
+    const fd = new FormData(); fd.append("archivo", file);
+    try {
+      const r = await fetch(`/api/portada?ficha=${encodeURIComponent(id)}`, { method: "POST", body: fd });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      await guardar({ portada: d.ruta });
+      if (img.naturalWidth && (img.naturalWidth < 3000 || img.naturalWidth !== img.naturalHeight)) {
+        aviso(`La portada mide ${img.naturalWidth}×${img.naturalHeight}. Las distribuidoras piden 3000×3000 px.`, true);
+      }
+      vistaFicha(id);
+    } catch (e) { aviso(e.message, true); }
+  };
+}
+
+const ESTADOS_ORDEN = e => ["idea", "mezcla", "master", "listo", "programado", "publicado"].indexOf(e);
+
 // ------------------------------------------------------------ actualización automática
 
 async function comprobarActualizacion(forzar = false) {
@@ -986,7 +1258,7 @@ setTimeout(() => comprobarActualizacion(), 2500);
 async function router() {
   const partes = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
   const ruta = partes[0] || "temas";
-  document.querySelectorAll("nav a").forEach(a => a.classList.toggle("activa", a.dataset.ruta === ruta || (ruta === "tema" && a.dataset.ruta === "temas")));
+  document.querySelectorAll("nav a").forEach(a => a.classList.toggle("activa", a.dataset.ruta === ruta || (ruta === "tema" && a.dataset.ruta === "temas") || (ruta === "ficha" && a.dataset.ruta === "catalogo")));
   try {
     ESTADO = ESTADO || (await api("/api/estado"));
     if (!ESTADO.existe && ruta !== "ajustes") {
@@ -999,7 +1271,8 @@ async function router() {
       return await vistaTema(partes[1], partes[2]);
     }
     if (ruta !== "tema") pararAB();
-    ({ temas: vistaTemas, referencias: vistaReferencias, exportar: vistaExportar, ajustes: vistaAjustes }[ruta] || vistaTemas)();
+    if (ruta === "ficha") return await vistaFicha(partes.slice(1).join("/"));
+    ({ temas: vistaTemas, catalogo: vistaCatalogo, referencias: vistaReferencias, exportar: vistaExportar, ajustes: vistaAjustes }[ruta] || vistaTemas)();
   } catch (e) {
     vista.innerHTML = `<div class="panel vacio"><h2>Algo ha fallado</h2>${esc(e.message)}</div>`;
   }
