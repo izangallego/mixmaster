@@ -5,6 +5,8 @@ name: Publicar versión
 
 on:
   workflow_dispatch:
+  pull_request:  # en un PR solo construye y prueba; publica al fusionar en main
+    paths: ["app/**", "scripts/**", "empaquetar/**", ".github/workflows/publicar.yml", "!**/*.md"]
   push:
     branches: [main]
     paths: ["app/**", "scripts/**", "empaquetar/**", ".github/workflows/publicar.yml", "!**/*.md"]
@@ -130,6 +132,7 @@ jobs:
 
   publicar:
     needs: [version, mac, windows]
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
