@@ -155,7 +155,7 @@ function vigilar(t, alTerminar) {
     const log = document.querySelector(`[data-log="${t.id}"]`);
     if (log) { log.textContent = act.log.join("\n"); log.scrollTop = log.scrollHeight; }
     if (act.estado === "en curso") return setTimeout(tick, 800);
-    if (act.estado === "hecho") aviso(`${act.tipo === "analisis" ? "Análisis" : "Máster"} terminado: ${act.tema}`);
+    if (act.estado === "hecho") aviso(`${{ analisis: "Análisis", matchering: "Máster", descarga: "Descarga" }[act.tipo]} terminado: ${act.tema}`);
     else aviso(`Ha fallado: ${act.tema}. Mira el registro.`, true);
     alTerminar?.(act);
     setTimeout(() => { vigilados.delete(t.id); pintarTrabajos(); }, 8000);
@@ -166,9 +166,67 @@ function vigilar(t, alTerminar) {
 function pintarTrabajos() {
   $("#trabajos").innerHTML = [...vigilados.values()].map(({ t }) => `
     <div class="trabajo ${t.estado === "hecho" ? "hecho" : t.estado === "error" ? "error" : ""}">
-      ${t.tipo === "analisis" ? "Analizando" : "Masterizando"} · ${esc(t.tema.split("/")[1])}
+      ${{ analisis: "Analizando", matchering: "Masterizando", descarga: "Descargando" }[t.tipo]} · ${esc(t.tema.split("/").at(-1))}
       <div class="barra"></div>
     </div>`).join("");
+}
+
+// ------------------------------------------------------------ añadir audio (archivos o enlaces)
+
+function panelAnadir(destino, titulo, ayuda) {
+  return `<div class="panel anadir" data-destino="${esc(destino)}">
+    <h2>${esc(titulo)}</h2>
+    <p class="tenue">${ayuda}</p>
+    <label class="zona">
+      <input type="file" multiple accept="audio/*,.wav,.mp3,.flac,.aif,.aiff,.m4a,.ogg,.opus">
+      <b>Elige archivos</b> o arrástralos aquí
+      <span class="tenue">WAV, MP3, FLAC, AIFF, M4A… Los que no son WAV se guardan también convertidos a WAV.</span>
+    </label>
+    <div class="fila enlace">
+      <input class="url" placeholder="…o pega un enlace (YouTube, SoundCloud, Bandcamp…)" style="flex:1;min-width:260px">
+      <button class="primario bajar">Descargar</button>
+    </div>
+    <pre class="log" hidden></pre>
+  </div>`;
+}
+
+function activarAnadir(raizEl, alTerminar) {
+  raizEl.querySelectorAll(".anadir").forEach(p => {
+    const destino = p.dataset.destino;
+    const log = $(".log", p);
+    const escribe = t => { log.hidden = false; log.textContent = t; };
+    const subir = async files => {
+      if (!files.length) return;
+      const fd = new FormData();
+      [...files].forEach(f => fd.append("archivos", f));
+      escribe(`Subiendo ${files.length} archivo(s)…`);
+      try {
+        const r = await fetch(`/api/subir?destino=${encodeURIComponent(destino)}`, { method: "POST", body: fd });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || r.status);
+        escribe([`Guardado: ${d.guardados.join(", ") || "nada"}`, ...d.avisos].join("\n"));
+        aviso("Audio añadido");
+        if (d.guardados.length) setTimeout(alTerminar, 900);
+      } catch (e) { escribe("Error: " + e.message); aviso(e.message, true); }
+    };
+    $("input[type=file]", p).onchange = e => subir(e.target.files);
+    const zona = $(".zona", p);
+    zona.ondragover = e => { e.preventDefault(); zona.classList.add("encima"); };
+    zona.ondragleave = () => zona.classList.remove("encima");
+    zona.ondrop = e => { e.preventDefault(); zona.classList.remove("encima"); subir(e.dataTransfer.files); };
+    const bajar = async () => {
+      const url = $(".url", p).value.trim();
+      if (!url) return aviso("Pega un enlace", true);
+      try {
+        const t = await api("/api/enlace", { method: "POST", body: { destino, url } });
+        log.hidden = false; log.dataset.log = t.id; log.textContent = "Empezando…";
+        $(".url", p).value = "";
+        vigilar(t, act => { if (act.estado === "hecho") setTimeout(alTerminar, 1500); });
+      } catch (e) { aviso(e.message, true); }
+    };
+    $(".bajar", p).onclick = bajar;
+    $(".url", p).onkeydown = e => { if (e.key === "Enter") bajar(); };
+  });
 }
 
 // ------------------------------------------------------------ vistas
@@ -216,14 +274,19 @@ async function vistaTema(tipo, nombre) {
       <h1>${esc(t.nombre)}</h1>
       <span class="etiqueta ${tipo === "Mix" ? "mix" : "diag"}">${tipo === "Mix" ? "Mix" : "Diagnóstico"}</span>
       <div class="acciones">
-        ${ESTADO.windows ? `<button id="abrir">Abrir carpeta</button>` : ""}
+        <button id="anadir">+ Añadir audio</button>
+        ${ESTADO.puede_abrir ? `<button id="abrir">Abrir carpeta</button>` : ""}
         <a class="boton" href="/api/paquete/${encodeURIComponent(tipo)}/${encodeURIComponent(nombre)}" ${ultimo ? "" : 'style="pointer-events:none;opacity:.5"'}>Paquete para Claude</a>
         <button class="primario" id="analizar" ${t.wavs.length ? "" : "disabled"}>Analizar</button>
       </div>
     </div>
+    <div id="caja-anadir" ${t.wavs.length && !vistaTema.anadir ? "hidden" : ""}>${panelAnadir(t.carpeta, "Añadir audio al tema",
+      "Tu premaster o mezcla exportada de FL (mejor WAV 24-bit sin limitador), stems o un máster de Ozone para comparar. Nunca se sobrescribe nada: si el nombre existe, se guarda como «(2)».")}</div>
     <div class="pestanas">${pestanas.map(([k, n]) => `<button data-p="${k}" class="${k === pestanaTema ? "activa" : ""}">${n}</button>`).join("")}</div>
     <div id="contenido"></div>`;
   vista.querySelectorAll(".pestanas button").forEach(b => (b.onclick = () => { pestanaTema = b.dataset.p; vistaTema(tipo, nombre); }));
+  $("#anadir").onclick = () => { vistaTema.anadir = !vistaTema.anadir; $("#caja-anadir").hidden = !$("#caja-anadir").hidden; };
+  activarAnadir(vista, () => vistaTema(tipo, nombre));
   if ($("#abrir")) $("#abrir").onclick = () => api("/api/abrir", { method: "POST", body: { ruta: t.carpeta } }).catch(e => aviso(e.message, true));
   $("#analizar").onclick = async () => {
     try {
@@ -293,8 +356,8 @@ async function pMaster(c, t) {
       <h2>Masterizar con Matchering</h2>
       <p class="tenue">Segunda opinión gratis frente a Ozone 12. Iguala curva, RMS, picos y anchura a la referencia y baja el True Peak al techo. Se guarda en master_matchering_vN, sin tocar tu premaster.</p>
       ${t.wavs.length ? `<div class="fila" style="align-items:flex-end">
-        <label>Premaster (sin limitador)<select id="m-mezcla">${t.wavs.map(w => `<option ${w === premaster ? "selected" : ""}>${esc(w.nombre)}</option>`).join("")}</select></label>
-        <label>Referencia${refs.length ? `<select id="m-ref">${refs.map(r => `<option value="${esc(r.ruta)}" ${r.ruta === refGuardada ? "selected" : ""}>${esc(r.ruta.replace(/^Referencias\//, ""))}</option>`).join("")}</select>` : `<span class="tenue" style="padding:8px 0">No hay WAV en Referencias</span>`}</label>
+        <label>Premaster (sin limitador)<select id="m-mezcla">${t.wavs.map(w => `<option value="${esc(w.nombre)}" ${w === premaster ? "selected" : ""}>${esc(w.nombre)}</option>`).join("")}</select></label>
+        <label>Referencia${refs.length ? `<select id="m-ref">${refs.map(r => `<option value="${esc(r.ruta)}" ${r.ruta === refGuardada ? "selected" : ""}>${esc(r.ruta.replace(/^Referencias\//, ""))}</option>`).join("")}</select>` : `<a class="boton" href="#/referencias">+ Añadir referencia</a>`}</label>
         <label>Techo True Peak<input id="m-tp" type="number" step="0.1" value="-1.0" style="width:90px"></label>
         <button class="primario" id="m-lanzar" ${refs.length && !tr ? "" : "disabled"}>Masterizar</button>
       </div>` : `<p>Primero exporta el premaster a la carpeta del tema.</p>`}
@@ -479,7 +542,7 @@ function pVersiones(c, t) {
 }
 
 function pNotas(c, t) {
-  c.innerHTML = `<div class="panel"><h2>Notas de Izan</h2><p class="tenue">Lo que oyes manda: los datos solo localizan la causa. Se guardan en notas.txt y van en el paquete para Claude.</p>
+  c.innerHTML = `<div class="panel"><h2>Tus notas</h2><p class="tenue">Lo que oyes manda: los datos solo localizan la causa. Se guardan en notas.txt y van en el paquete para Claude.</p>
     <textarea id="notas">${esc(t.notas)}</textarea><div class="sep"></div><button class="primario" id="g-notas">Guardar notas</button></div>`;
   $("#g-notas", c).onclick = async () => {
     try { await api(`/api/tema/${encodeURIComponent(t.tipo)}/${encodeURIComponent(t.nombre)}/notas`, { method: "PUT", body: { texto: $("#notas", c).value } }); aviso("Notas guardadas"); }
@@ -490,7 +553,10 @@ function pNotas(c, t) {
 async function vistaReferencias() {
   const refs = await api("/api/referencias");
   vista.innerHTML = `
-    <div class="cabecera"><h1>Referencias</h1><span class="tenue">${esc(ESTADO.raiz)}\\Referencias</span></div>
+    <div class="cabecera"><h1>Referencias</h1><span class="tenue">${esc(ESTADO.raiz)}\\Referencias</span>
+      <div class="acciones"><button class="primario" id="anadir-ref">+ Añadir referencia</button></div></div>
+    <div id="caja-ref" ${refs.length ? "hidden" : ""}>${panelAnadir("Referencias", "Añadir referencia",
+      "Temas del subgénero que quieres que se parezcan (rage, pluggnb, dark plugg, trap Atlanta). Mejor en WAV o FLAC; de YouTube vale para orientarse, pero llega comprimido.")}</div>
     <div class="panel">
       ${refs.length ? `<table><tr><th>Archivo</th><th class="n">Duración</th><th class="n">LUFS</th><th class="n">True Peak</th><th class="n">LRA</th><th class="n">Crest</th><th></th></tr>
         ${refs.map((r, i) => `<tr data-i="${i}"><td>${esc(r.ruta.replace(/^Referencias\//, ""))}</td><td class="n">${duracion(r.duracion)}</td>
@@ -499,6 +565,8 @@ async function vistaReferencias() {
         <div class="sep"></div><button id="medir-todo">Medir todas</button>`
       : `<div class="vacio"><h2>No hay referencias</h2>Guarda en la carpeta Referencias WAV de temas del subgénero (rage, pluggnb, dark plugg, trap Atlanta). Matchering las usa como objetivo.</div>`}
     </div>`;
+  $("#anadir-ref").onclick = () => ($("#caja-ref").hidden = !$("#caja-ref").hidden);
+  activarAnadir(vista, vistaReferencias);
   const b = $("#medir-todo");
   if (b) b.onclick = async () => {
     b.disabled = true; b.textContent = "Midiendo…";

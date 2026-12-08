@@ -38,3 +38,7 @@ desktop.ini
 # App (ajustes locales)
 app/config.json
 app/error.log
+
+# Empaquetado
+build/
+dist/

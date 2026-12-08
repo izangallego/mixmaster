@@ -15,6 +15,8 @@ import time
 from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
+if getattr(sys, "frozen", False):
+    APP_DIR = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) / "app"
 sys.path.insert(0, str(APP_DIR))
 
 
@@ -57,11 +59,34 @@ def main():
     servidor.should_exit = True
 
 
+def ejecutar_script():
+    """En la versión empaquetada no hay python.exe: el propio MixMaster.exe ejecuta
+    los scripts cuando se le pasa un .py (python MixMaster.exe script.py args...)."""
+    import runpy
+    script = sys.argv[1]
+    sys.argv = sys.argv[1:]
+    sys.path.insert(0, str(Path(script).parent))
+    if sys.stdout:
+        sys.stdout.reconfigure(line_buffering=True, encoding="utf-8", errors="replace")
+    runpy.run_path(script, run_name="__main__")
+
+
 if __name__ == "__main__":
+    import multiprocessing
+    multiprocessing.freeze_support()
+    if len(sys.argv) > 1 and sys.argv[1].endswith(".py"):
+        ejecutar_script()
+        sys.exit(0)
     try:
         main()
     except Exception:
         # pythonw no tiene consola: dejar el error donde Izan (o Claude) lo pueda leer
         import traceback
-        (APP_DIR / "error.log").write_text(traceback.format_exc(), encoding="utf-8")
+        import os
+        destino = APP_DIR
+        if getattr(sys, "frozen", False):
+            destino = (Path.home() / "Library" / "Application Support" / "MixMaster" if sys.platform == "darwin"
+                       else Path(os.environ.get("APPDATA") or Path.home()) / "MixMaster")
+            destino.mkdir(parents=True, exist_ok=True)
+        (destino / "error.log").write_text(traceback.format_exc(), encoding="utf-8")
         raise
