@@ -1,6 +1,6 @@
 ; Inno Setup: instalador de MixMaster para cualquier PC con Windows 10/11.
 ; Sin permisos de administrador: se instala en la carpeta del usuario.
-#define Version "0.2.0"
+#define Version "0.3.0"
 
 [Setup]
 AppId={{8E4F6C2A-5B1D-4C7E-9A3F-6D2B1E0C9A71}
