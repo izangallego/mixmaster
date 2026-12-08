@@ -34,6 +34,10 @@ Rangos: máster −8 a −6 LUFS, True Peak ≤ −1 dBTP, LRA 3–6 LU. Premast
 
 `empaquetar\construir.bat` (en el PC de Izan, con `.venv` e Inno Setup 6) genera `dist\MixMaster-Instalador-x.y.z.exe`: lleva Python, librerías y ffmpeg dentro. Quien lo instale no necesita nada más. Sin firma: Windows avisa la primera vez («Más información» → «Ejecutar de todas formas»). En ese PC la carpeta de música por defecto es `Documentos\MixMaster` y los ajustes van en `%APPDATA%\MixMaster`.
 
+## Mac
+
+El workflow `.github/workflows/mac.yml` (GitHub Actions, en cada cambio de `app/`, `scripts/` o `empaquetar/`) construye `MixMaster.app` para Apple Silicon y para Intel, prueba un máster con el propio `.app` y deja `MixMaster-Mac-AppleSilicon.dmg` y `MixMaster-Mac-Intel.dmg` como artefactos (30 días). En Intel se fijan `numba==0.62.1` y `llvmlite==0.45.1` (últimas con ruedas x86_64). Sin firma de Apple: la primera vez hay que permitirla en Ajustes del Sistema › Privacidad y seguridad › «Abrir igualmente». Ajustes en `~/Library/Application Support/MixMaster`; música en `Documentos/MixMaster`.
+
 ## Reglas
 
 - No borra ni sobrescribe WAV: todo sale en carpetas versionadas nuevas.
