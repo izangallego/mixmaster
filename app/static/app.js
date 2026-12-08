@@ -275,7 +275,7 @@ async function vistaTema(tipo, nombre) {
       <span class="etiqueta ${tipo === "Mix" ? "mix" : "diag"}">${tipo === "Mix" ? "Mix" : "Diagnóstico"}</span>
       <div class="acciones">
         <button id="anadir">+ Añadir audio</button>
-        ${ESTADO.windows ? `<button id="abrir">Abrir carpeta</button>` : ""}
+        ${ESTADO.puede_abrir ? `<button id="abrir">Abrir carpeta</button>` : ""}
         <a class="boton" href="/api/paquete/${encodeURIComponent(tipo)}/${encodeURIComponent(nombre)}" ${ultimo ? "" : 'style="pointer-events:none;opacity:.5"'}>Paquete para Claude</a>
         <button class="primario" id="analizar" ${t.wavs.length ? "" : "disabled"}>Analizar</button>
       </div>

@@ -34,7 +34,10 @@ if CONGELADA:
     BASE = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
     APP_DIR = BASE / "app"
     SCRIPTS = BASE / "scripts"
-    DATOS = Path(os.environ.get("APPDATA") or Path.home()) / "MixMaster"
+    if sys.platform == "darwin":
+        DATOS = Path.home() / "Library" / "Application Support" / "MixMaster"
+    else:
+        DATOS = Path(os.environ.get("APPDATA") or Path.home()) / "MixMaster"
     DATOS.mkdir(parents=True, exist_ok=True)
     CONFIG = DATOS / "config.json"
     RAIZ_POR_DEFECTO = str(Path.home() / "Documents" / "MixMaster")
@@ -265,6 +268,7 @@ def estado():
         "carpetas": {c: (r / c).is_dir() for c in (*TIPOS, "Referencias")},
         "dependencias": deps,
         "windows": os.name == "nt",
+        "puede_abrir": os.name == "nt" or sys.platform == "darwin",
     }
 
 
@@ -476,9 +480,13 @@ class Ruta(BaseModel):
 def abrir(r: Ruta):
     """Abre una carpeta del tema en el Explorador de Windows."""
     p = dentro_de_raiz(r.ruta)
-    if os.name != "nt":
-        raise HTTPException(400, "Solo disponible en Windows")
-    os.startfile(str(p if p.is_dir() else p.parent))  # type: ignore[attr-defined]
+    carpeta = str(p if p.is_dir() else p.parent)
+    if os.name == "nt":
+        os.startfile(carpeta)  # type: ignore[attr-defined]
+    elif sys.platform == "darwin":
+        subprocess.run(["open", carpeta])
+    else:
+        raise HTTPException(400, "Solo disponible en Windows y Mac")
     return {"ok": True}
 
 

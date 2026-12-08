@@ -85,7 +85,8 @@ if __name__ == "__main__":
         import os
         destino = APP_DIR
         if getattr(sys, "frozen", False):
-            destino = Path(os.environ.get("APPDATA") or Path.home()) / "MixMaster"
+            destino = (Path.home() / "Library" / "Application Support" / "MixMaster" if sys.platform == "darwin"
+                       else Path(os.environ.get("APPDATA") or Path.home()) / "MixMaster")
             destino.mkdir(parents=True, exist_ok=True)
         (destino / "error.log").write_text(traceback.format_exc(), encoding="utf-8")
         raise

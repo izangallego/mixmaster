@@ -1,5 +1,6 @@
 # PyInstaller: MixMaster.exe con todo dentro (Python, librerías, ffmpeg, interfaz y scripts).
-# Lo lanza empaquetar\construir.bat desde la raíz del repo.
+# Windows: empaquetar\construir.bat. Mac: .github/workflows/mac.yml (crea MixMaster.app).
+import sys
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 datas = [("../app/static", "app/static"), ("../app/mixmaster.ico", "app"),
@@ -19,6 +20,11 @@ hidden += collect_submodules("yt_dlp")
 a = Analysis(["../app/escritorio.py"], pathex=["../app", "../scripts"], binaries=binaries,
              datas=datas, hiddenimports=hidden, excludes=["tkinter", "PyQt5", "PyQt6", "PySide2", "PySide6"])
 pyz = PYZ(a.pure)
+icono = "../app/mixmaster.icns" if sys.platform == "darwin" else "../app/mixmaster.ico"
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="MixMaster", console=False,
-          icon="../app/mixmaster.ico", upx=False)
+          icon=icono, upx=False)
 coll = COLLECT(exe, a.binaries, a.datas, name="MixMaster", upx=False)
+if sys.platform == "darwin":
+    app = BUNDLE(coll, name="MixMaster.app", icon=icono, bundle_identifier="com.izangallego.mixmaster",
+                 info_plist={"CFBundleShortVersionString": "0.2.0", "NSHighResolutionCapable": True,
+                             "LSMinimumSystemVersion": "11.0"})
