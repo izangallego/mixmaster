@@ -6,3 +6,4 @@ yt-dlp
 imageio-ffmpeg
 python-multipart
 demucs==4.0.1  # separar pistas (trae torch; en Windows y Mac es la versión para CPU)
+BS-RoFormer==0.3.10  # modelo de voz de separar pistas (esta versión funciona también con el torch 2.2 de Mac Intel)

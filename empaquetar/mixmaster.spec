@@ -14,7 +14,8 @@ binaries, hidden = [], ["servidor", "actualizar", "nube", "uvicorn.logging", "uv
                         # los pesos de Demucs están guardados con pickle y citan numpy.core.multiarray
                         "numpy.core", "numpy.core.multiarray", "numpy.core._multiarray_umath", "numpy._core.multiarray"]
 for paquete in ("matchering", "soundfile", "imageio_ffmpeg", "webview", "pyloudnorm", "resampy",
-                "demucs", "dora", "openunmix", "julius", "einops", "torchaudio"):
+                "demucs", "dora", "openunmix", "julius", "einops", "torchaudio",
+                "bs_roformer", "beartype", "rotary_embedding_torch", "librosa"):
     try:
         d, b, h = collect_all(paquete)
         datas += d; binaries += b; hidden += h

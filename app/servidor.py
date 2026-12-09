@@ -29,7 +29,7 @@ from html import escape as html_escape
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 # CONGELADA = empaquetada con PyInstaller (instalador para otros PCs, sin Python ni repo)
 CONGELADA = getattr(sys, "frozen", False)
 if CONGELADA:
@@ -691,7 +691,8 @@ def _url(s):
 
 # ---------------------------------------------------------------- separar pistas (Demucs)
 
-MODELOS_SEPARAR = {"htdemucs": "4 pistas", "htdemucs_6s": "6 pistas", "htdemucs_ft": "4 pistas, más calidad"}
+MODELOS_SEPARAR = {"completo": "Completa: voz, batería, bajo y melodías", "voz": "Solo voz + instrumental",
+                   "completo6": "Completa + guitarra y piano"}
 
 
 def separar_disponible():
@@ -719,7 +720,7 @@ def separadas():
 
 class Separar(BaseModel):
     ruta: str
-    modelo: str = "htdemucs"
+    modelo: str = "completo"
 
 
 @app.post("/api/separar")
@@ -735,7 +736,7 @@ def separar(s: Separar):
     salida = ruta_libre(base, nombre_seguro(origen.stem))
     modelos = DATOS / "modelos"
     modelos.mkdir(parents=True, exist_ok=True)
-    cmd = [*PY, str(SCRIPTS / "separar_pistas.py"), str(origen), "--salida", str(salida), "--modelo", s.modelo]
+    cmd = [*PY, str(SCRIPTS / "separar_pistas.py"), str(origen), "--salida", str(salida), "--modo", s.modelo]
     return lanzar("separar", rel(salida), cmd, al_terminar=lambda: {"carpeta": rel(salida)},
                   env_extra={"TORCH_HOME": str(modelos)})
 
@@ -753,7 +754,10 @@ def separadas_a_tema(a: ATema):
         raise HTTPException(400, "Carpeta no válida")
     destino = ruta_libre(raiz() / "Pistas", nombre_seguro(origen.name))
     destino.mkdir(parents=True)
-    for w in sorted(origen.glob("*.wav")):
+    wavs = sorted(origen.glob("*.wav"))
+    if len(wavs) > 2:  # con batería, bajo y melodías, el instrumental las duplicaría en la mezcla
+        wavs = [w for w in wavs if not w.stem.startswith("instrumental")]
+    for w in wavs:
         shutil.copy2(w, destino / w.name)
     return {"tipo": "Pistas", "nombre": destino.name}
 
