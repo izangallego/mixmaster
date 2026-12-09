@@ -10,7 +10,9 @@ datas = [("../app/static", "app/static"), ("../app/mixmaster.ico", "app"),
          ("../scripts/compara_matchering.py", "scripts"), ("../scripts/mapa_pistas.py", "scripts"), ("../scripts/separar_pistas.py", "scripts")]
 binaries, hidden = [], ["servidor", "actualizar", "nube", "uvicorn.logging", "uvicorn.loops.auto", "uvicorn.protocols.http.auto",
                         "uvicorn.protocols.websockets.auto", "uvicorn.lifespan.on", "multipart",
-                        "pyloudnorm", "soundfile", "scipy.signal", "matplotlib.backends.backend_agg"]
+                        "pyloudnorm", "soundfile", "scipy.signal", "matplotlib.backends.backend_agg",
+                        # los pesos de Demucs están guardados con pickle y citan numpy.core.multiarray
+                        "numpy.core", "numpy.core.multiarray", "numpy.core._multiarray_umath", "numpy._core.multiarray"]
 for paquete in ("matchering", "soundfile", "imageio_ffmpeg", "webview", "pyloudnorm", "resampy",
                 "demucs", "dora", "openunmix", "julius", "einops", "torchaudio"):
     try:
