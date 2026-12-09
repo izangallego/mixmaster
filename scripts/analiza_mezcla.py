@@ -23,6 +23,7 @@ que se indique otra con --salida.
 
 import sys, os, glob, json
 import numpy as np
+_integrar = getattr(np, "trapezoid", None) or np.trapz  # numpy<2 (Mac Intel) solo tiene trapz
 import soundfile as sf
 import pyloudnorm as pyln
 import matplotlib
@@ -89,11 +90,11 @@ def analiza(path):
     Pxx_db = 10 * np.log10(Pxx + 1e-12)
 
     # Balance por bandas (energía relativa)
-    total = np.trapezoid(Pxx, f) + 1e-12
+    total = _integrar(Pxx, f) + 1e-12
     band_report = []
     for label, lo, hi in BANDS:
         m = (f >= lo) & (f < hi)
-        e = np.trapezoid(Pxx[m], f[m]) if m.any() else 0.0
+        e = _integrar(Pxx[m], f[m]) if m.any() else 0.0
         band_report.append((label, 100 * e / total))
 
     # ---- Figuras ----
