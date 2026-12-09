@@ -29,7 +29,7 @@ from html import escape as html_escape
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 # CONGELADA = empaquetada con PyInstaller (instalador para otros PCs, sin Python ni repo)
 CONGELADA = getattr(sys, "frozen", False)
 if CONGELADA:
