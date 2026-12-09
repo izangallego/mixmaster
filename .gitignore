@@ -42,3 +42,8 @@ app/error.log
 # Empaquetado
 build/
 dist/
+
+# Cuenta y nube (tokens y estado local)
+app/nube.json
+app/nube_copias/
+servidor-cuentas/pb_data/
