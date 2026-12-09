@@ -46,7 +46,7 @@ jobs:
           - runner: macos-15-intel
             arq: Intel
             # llvmlite/numba (vía matchering) ya no publican ruedas nuevas para Mac Intel
-            fijar: "numba==0.62.1 llvmlite==0.45.1 numpy<2"
+            fijar: "numba==0.62.1 llvmlite==0.45.1 'numpy<2'"
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
