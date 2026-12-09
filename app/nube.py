@@ -30,10 +30,8 @@ from pathlib import Path
 
 SERVIDOR = os.environ.get("MIXMASTER_NUBE", "https://mixmaster-api.gibs-ops.com").rstrip("/")
 
-# Cliente OAuth de Google de tipo «app de escritorio». En las apps instaladas Google no
-# trata este secreto como secreto (va dentro de cada copia de la app), por eso puede estar aquí.
-GOOGLE_ID = os.environ.get("MIXMASTER_GOOGLE_ID", "")
-GOOGLE_SECRETO = os.environ.get("MIXMASTER_GOOGLE_SECRETO", "")
+# El cliente OAuth de Google lo da el servidor (/api/mixmaster/config) y los códigos se
+# canjean a través de él (/api/mixmaster/google-token): el secreto nunca está en la app.
 GOOGLE_PERMISO = "https://www.googleapis.com/auth/drive.file"
 
 AUDIO = {".wav", ".mp3", ".flac", ".aif", ".aiff", ".m4a", ".ogg", ".opus", ".aac", ".wma", ".webm", ".mp4"}
@@ -55,6 +53,19 @@ class Nube:
         self.copias = Path(datos) / "nube_copias"
         self.raiz_fn = raiz_fn
         self._pkce = {}
+        self._google_id = None
+
+    def google_id(self):
+        if self._google_id is None:
+            try:
+                self._google_id = self._http("GET", SERVIDOR + "/api/mixmaster/config", timeout=10).get("google_id", "")
+            except ErrorNube:
+                return ""
+        return self._google_id
+
+    def _token_google(self, campos):
+        """Canjea un código o renueva el acceso a Drive a través del servidor de MixMaster."""
+        return self._pb("POST", "/api/mixmaster/google-token", json_=campos, timeout=30)
 
     # -- estado en disco (tokens y lo que se sincronizó la última vez)
     def leer(self):
@@ -152,7 +163,7 @@ class Nube:
             "servidor": SERVIDOR,
             "conectado": bool(e.get("token")),
             "usuario": e.get("usuario"),
-            "drive": {"disponible": bool(GOOGLE_ID), "vinculado": bool(d.get("refresh")), "email": d.get("email"),
+            "drive": {"disponible": bool(self.google_id()), "vinculado": bool(d.get("refresh")), "email": d.get("email"),
                       "carpeta": d.get("carpeta_nombre", "MixMaster")},
             "subir_audios": e.get("subir_audios", True),
             "auto": e.get("auto", True),
@@ -163,13 +174,16 @@ class Nube:
     # ---------------------------------------------------------------- Google Drive
 
     def url_vincular_drive(self, vuelta):
-        if not GOOGLE_ID:
+        gid = self.google_id()
+        if not self.leer().get("token"):
+            raise ErrorNube(401, {"message": "Inicia sesión antes de vincular Google Drive."})
+        if not gid:
             raise ErrorNube(400, {"message": "Falta configurar el acceso a Google Drive en esta versión."})
         verificador = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode()
         reto = base64.urlsafe_b64encode(hashlib.sha256(verificador.encode()).digest()).rstrip(b"=").decode()
         estado = secrets.token_urlsafe(16)
         self._pkce = {"estado": estado, "verificador": verificador, "vuelta": vuelta}
-        q = {"client_id": GOOGLE_ID, "redirect_uri": vuelta, "response_type": "code", "scope": GOOGLE_PERMISO + " email",
+        q = {"client_id": gid, "redirect_uri": vuelta, "response_type": "code", "scope": GOOGLE_PERMISO + " email",
              "code_challenge": reto, "code_challenge_method": "S256", "state": estado,
              "access_type": "offline", "prompt": "consent"}
         return "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode(q)
@@ -177,12 +191,8 @@ class Nube:
     def vincular_drive(self, codigo, estado):
         if not self._pkce or estado != self._pkce.get("estado"):
             raise ErrorNube(400, {"message": "El enlace con Google ha caducado. Vuelve a pulsar «Vincular Google Drive»."})
-        datos = urllib.parse.urlencode({
-            "client_id": GOOGLE_ID, "client_secret": GOOGLE_SECRETO, "code": codigo,
-            "code_verifier": self._pkce["verificador"], "grant_type": "authorization_code",
-            "redirect_uri": self._pkce["vuelta"]}).encode()
-        r = self._http("POST", "https://oauth2.googleapis.com/token", datos=datos,
-                       cabeceras={"Content-Type": "application/x-www-form-urlencoded"})
+        r = self._token_google({"grant_type": "authorization_code", "code": codigo,
+                                "code_verifier": self._pkce["verificador"], "redirect_uri": self._pkce["vuelta"]})
         self._pkce = {}
         if not r.get("refresh_token"):
             raise ErrorNube(400, {"message": "Google no ha dado permiso permanente. Inténtalo otra vez."})
@@ -221,12 +231,9 @@ class Nube:
         if d.get("acceso") and d.get("caduca", 0) > time.time():
             return d["acceso"]
         try:
-            r = self._http("POST", "https://oauth2.googleapis.com/token", datos=urllib.parse.urlencode({
-                "client_id": GOOGLE_ID, "client_secret": GOOGLE_SECRETO,
-                "refresh_token": d["refresh"], "grant_type": "refresh_token"}).encode(),
-                cabeceras={"Content-Type": "application/x-www-form-urlencoded"})
+            r = self._token_google({"grant_type": "refresh_token", "refresh_token": d["refresh"]})
         except ErrorNube as ex:
-            if ex.codigo in (400, 401):  # permiso retirado desde la cuenta de Google
+            if ex.codigo == 400 and "invalid_grant" in str(ex.datos):  # permiso retirado desde la cuenta de Google
                 e = self.leer()
                 e.pop("drive", None)
                 self.guardar(e)
