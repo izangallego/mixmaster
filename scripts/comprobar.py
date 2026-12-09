@@ -29,8 +29,6 @@ def main():
             m = importlib.import_module(modulo)
             version = getattr(m, "__version__", "?")
             print(f"  OK   {modulo:<11} {version:<10} {uso}")
-            if modulo == "numpy" and not hasattr(m, "trapezoid"):
-                print("       ! numpy demasiado antiguo para analiza_mezcla.py: pip install -U numpy")
         except ImportError:
             print(f"  FALTA {modulo:<10} {'':<10} {uso}")
             faltan.append(paquete)
