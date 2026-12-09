@@ -1365,22 +1365,22 @@ const ESTADOS_ORDEN = e => ["idea", "mezcla", "master", "listo", "programado", "
 
 // ------------------------------------------------------------ separar pistas
 
-const ICONO_PISTA = { voz: "🎤", bateria: "🥁", bajo: "🎸", melodias: "🎹", guitarra: "🎸", piano: "🎹" };
-const NOMBRE_PISTA = { voz: "Voz", bateria: "Batería", bajo: "Bajo", melodias: "Melodías", guitarra: "Guitarra", piano: "Piano" };
+const ICONO_PISTA = { instrumental: "🎶", voz: "🎤", bateria: "🥁", bajo: "🎸", melodias: "🎹", guitarra: "🎸", piano: "🎹" };
+const NOMBRE_PISTA = { instrumental: "Instrumental", voz: "Voz", bateria: "Batería", bajo: "Bajo", melodias: "Melodías", guitarra: "Guitarra", piano: "Piano" };
 
 async function vistaSeparar() {
   const d = await api("/api/separadas");
   const enCurso = [...vigilados.values()].map(v => v.t).filter(x => x.tipo === "separar" && x.estado === "en curso");
   vista.innerHTML = `
     <div class="cabecera"><h1>Separar pistas</h1></div>
-    <p class="tenue intro">Saca la voz, la batería, el bajo y las melodías de cualquier canción: para samplear, hacer un remix, practicar o estudiar cómo está mezclado un tema que te gusta. Se hace en tu ordenador con Demucs; tarda entre 1 y 3 veces lo que dura la canción.</p>
+    <p class="tenue intro">Saca la voz, la batería, el bajo y las melodías de cualquier canción: para samplear, hacer un remix, practicar o estudiar cómo está mezclado un tema que te gusta. Se hace en tu ordenador con los mismos modelos que usan las mejores herramientas (BS-RoFormer para la voz y Demucs para el resto). Según el ordenador tarda entre 5 y 15 minutos por canción; la primera vez descarga los modelos (~1 GB).</p>
     ${!d.disponible ? `<div class="panel alerta">${listaVeredicto([["mal", "La separación de pistas no está instalada en este equipo. Actualiza MixMaster a la última versión."]])}</div>` : ""}
     ${panelAnadir("Separadas", "1. Añade la canción", "Un archivo o un enlace (YouTube, SoundCloud…). Con un WAV o FLAC sale mejor que con un enlace, que llega comprimido.")}
     ${d.originales.length ? `<div class="panel">
       <h2>2. Elige la canción y sepárala</h2>
       <div class="fila" style="margin:10px 0">
         <label>Modo<select id="sep-modelo">${Object.entries(d.modelos).map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select></label>
-        <span class="tenue" style="align-self:flex-end">4 pistas: voz, batería, bajo y melodías · 6 pistas: además guitarra y piano · más calidad: tarda unas 4 veces más</span>
+        <span class="tenue" style="align-self:flex-end">La voz se saca con BS-RoFormer (el modelo de las mejores herramientas) y el resto con Demucs. Todas incluyen también la pista «instrumental».</span>
       </div>
       <table>${d.originales.slice(0, 12).map(o => `<tr><td>${esc(sinWav(o.nombre))}</td><td class="n">${duracion(o.duracion)}</td>
         <td><audio controls preload="none" src="${archivoUrl(o.ruta)}" style="height:30px"></audio></td>
