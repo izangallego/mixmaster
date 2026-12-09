@@ -23,8 +23,9 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from html import escape as html_escape
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -943,6 +944,121 @@ def youtube():
     guardar_catalogo(c)
     out["historial"] = [{"fecha": k, **v} for k, v in sorted(hist.items())]
     return out
+
+
+# ---------------------------------------------------------------- cuenta y nube
+
+_nube = None
+
+
+def nube():
+    global _nube
+    if _nube is None:
+        import nube as modulo
+        _nube = modulo.Nube(DATOS, raiz)
+    return _nube
+
+
+def _en_nube(f, *a):
+    import nube as modulo
+    try:
+        return f(*a)
+    except modulo.ErrorNube as ex:
+        raise HTTPException(ex.codigo if 400 <= ex.codigo < 500 else 502, str(ex))
+
+
+class Acceso(BaseModel):
+    email: str
+    clave: str
+    nombre: str = ""
+    crear: bool = False
+
+
+class AjustesNube(BaseModel):
+    subir_audios: bool | None = None
+    auto: bool | None = None
+
+
+@app.on_event("startup")
+def arrancar_nube():
+    if not os.environ.get("MIXMASTER_SIN_NUBE"):
+        nube().bucle_automatico()
+
+
+@app.get("/api/nube")
+def ver_nube():
+    return nube().cuenta()
+
+
+@app.post("/api/nube/entrar")
+def entrar_nube(a: Acceso):
+    n = nube()
+    email = a.email.strip().lower()
+    if a.crear:
+        c = _en_nube(n.crear_cuenta, email, a.clave, a.nombre.strip())
+    else:
+        c = _en_nube(n.entrar, email, a.clave)
+    n.sincronizar_en_segundo_plano()
+    return c
+
+
+@app.post("/api/nube/salir")
+def salir_nube():
+    nube().salir()
+    return nube().cuenta()
+
+
+@app.post("/api/nube/ajustes")
+def ajustes_nube(a: AjustesNube):
+    cambios = {k: v for k, v in a.model_dump().items() if v is not None}
+    nube().cambiar(**cambios)
+    return nube().cuenta()
+
+
+@app.post("/api/nube/sincronizar")
+def sincronizar_nube():
+    n = nube()
+    if not n.leer().get("token"):
+        raise HTTPException(401, "Inicia sesión para guardar en tu cuenta.")
+    n.sincronizar_en_segundo_plano()
+    return n.cuenta()
+
+
+@app.get("/api/nube/espacio")
+def espacio_nube():
+    return _en_nube(nube().espacio_drive)
+
+
+@app.post("/api/nube/drive")
+def vincular_drive(request: Request):
+    vuelta = str(request.base_url).rstrip("/").replace("localhost", "127.0.0.1") + "/api/nube/drive/vuelta"
+    url = _en_nube(nube().url_vincular_drive, vuelta)
+    webbrowser.open(url)
+    return {"url": url}
+
+
+@app.delete("/api/nube/drive")
+def desvincular_drive():
+    nube().desvincular_drive()
+    return nube().cuenta()
+
+
+PAGINA_VUELTA = """<!doctype html><meta charset="utf-8"><title>MixMaster</title>
+<body style="font-family:system-ui;background:#111;color:#eee;display:grid;place-items:center;height:100vh;margin:0">
+<div style="text-align:center"><h1>{titulo}</h1><p>{texto}</p></div>"""
+
+
+@app.get("/api/nube/drive/vuelta")
+def vuelta_drive(code: str = "", state: str = "", error: str = ""):
+    import nube as modulo
+    if error or not code:
+        return HTMLResponse(PAGINA_VUELTA.format(titulo="No se ha vinculado", texto="Has cancelado o Google no ha dado permiso. Puedes cerrar esta pestaña."))
+    try:
+        nube().vincular_drive(code, state)
+    except modulo.ErrorNube as ex:
+        return HTMLResponse(PAGINA_VUELTA.format(titulo="No se ha vinculado", texto=html_escape(str(ex))), status_code=400)
+    nube().sincronizar_en_segundo_plano()
+    return HTMLResponse(PAGINA_VUELTA.format(titulo="Google Drive vinculado ✔", texto="Ya puedes cerrar esta pestaña y volver a MixMaster."))
 
 
 @app.exception_handler(HTTPException)

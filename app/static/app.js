@@ -1527,6 +1527,139 @@ async function actualizarYa() {
 
 setTimeout(() => comprobarActualizacion(), 2500);
 
+// ------------------------------------------------------------ cuenta y nube
+
+const hace = t => {
+  if (!t) return "nunca";
+  const m = Math.round((Date.now() / 1000 - t) / 60);
+  return m < 1 ? "ahora mismo" : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : fecha(t);
+};
+const gb = b => b >= 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : mb(b);
+
+function resumenSinc(p) {
+  if (p.activo) return p.total ? `Sincronizando ${p.hechos} de ${p.total}…` : (p.fase || "Sincronizando…");
+  const r = p.resumen;
+  if (!r) return "";
+  const t = [];
+  if (r.subidos) t.push(`${r.subidos} subidos`);
+  if (r.bajados) t.push(`${r.bajados} bajados`);
+  if (r.conflictos) t.push(`${r.conflictos} con dos versiones (guardé la de la nube como «(nube)»)`);
+  return t.length ? t.join(" · ") : "Todo al día";
+}
+
+async function pieNube() {
+  const pie = $(".lateral .pie");
+  try {
+    const c = await api("/api/nube");
+    pie.innerHTML = !c.conectado ? `<a href="#/nube">Solo en este PC · Crear cuenta</a>`
+      : c.progreso.activo ? `☁ ${esc(resumenSinc(c.progreso))}`
+      : `<a href="#/nube">☁ Guardado ${esc(hace(c.ultima))}${c.drive.vinculado ? "" : " · audios solo aquí"}</a>`;
+    clearTimeout(pieNube.t);
+    pieNube.t = setTimeout(pieNube, c.progreso.activo ? 2000 : 60000);
+  } catch { /* sin servidor local: se queda el texto por defecto */ }
+}
+
+async function vistaNube() {
+  const c = await api("/api/nube");
+  if (!c.conectado) {
+    vista.innerHTML = `
+      <div class="cabecera"><h1>Mi cuenta</h1></div>
+      <p class="tenue intro">Con una cuenta, tus temas, notas, análisis, referencias y catálogo se guardan también en la nube y aparecen en cualquier ordenador donde entres. Los audios se guardan en tu propio Google Drive. Sin cuenta, todo sigue funcionando igual, solo en este PC.</p>
+      <div class="panel cuenta-acceso">
+        <div class="pestanas-acceso"><button class="activa" data-modo="entrar">Entrar</button><button data-modo="crear">Crear cuenta</button></div>
+        <form id="f-acceso">
+          <label data-solo="crear" hidden>Nombre artístico<input name="nombre" autocomplete="nickname"></label>
+          <label>Email<input name="email" type="email" required autocomplete="email"></label>
+          <label>Contraseña<input name="clave" type="password" required minlength="8" autocomplete="current-password"></label>
+          <p class="tenue" data-solo="crear" hidden>Mínimo 8 caracteres.</p>
+          <button class="primario" type="submit">Entrar</button>
+        </form>
+      </div>`;
+    let modo = "entrar";
+    const f = $("#f-acceso");
+    vista.querySelectorAll("[data-modo]").forEach(b => (b.onclick = () => {
+      modo = b.dataset.modo;
+      vista.querySelectorAll("[data-modo]").forEach(x => x.classList.toggle("activa", x === b));
+      vista.querySelectorAll("[data-solo]").forEach(x => (x.hidden = x.dataset.solo !== modo));
+      f.querySelector("[type=submit]").textContent = modo === "crear" ? "Crear cuenta" : "Entrar";
+      f.clave.autocomplete = modo === "crear" ? "new-password" : "current-password";
+    }));
+    f.onsubmit = async ev => {
+      ev.preventDefault();
+      const boton = f.querySelector("[type=submit]");
+      boton.disabled = true;
+      try {
+        await api("/api/nube/entrar", { method: "POST", body: { email: f.email.value, clave: f.clave.value, nombre: f.nombre.value, crear: modo === "crear" } });
+        aviso(modo === "crear" ? "Cuenta creada. Guardando tus cosas…" : "Dentro. Sincronizando…");
+        vistaNube(); pieNube();
+      } catch (e) { aviso(e.message, true); boton.disabled = false; }
+    };
+    return;
+  }
+  const p = c.progreso;
+  vista.innerHTML = `
+    <div class="cabecera"><h1>Mi cuenta</h1></div>
+    <div class="rejilla">
+      <div class="panel">
+        <h2>${esc(c.usuario.nombre || c.usuario.email)}</h2>
+        <p class="tenue">${esc(c.usuario.email)}</p>
+        <p>Tus temas, notas, análisis, referencias y catálogo se guardan en tu cuenta. Última vez: <b>${esc(hace(c.ultima))}</b>.</p>
+        <p class="estado-sinc">${esc(resumenSinc(p))}</p>
+        ${p.errores && p.errores.length ? `<details class="mas"><summary>${p.errores.length} archivo(s) no se pudieron sincronizar</summary><pre class="log">${esc(p.errores.slice(0, 30).join("\n"))}</pre></details>` : ""}
+        <div class="acciones">
+          <button class="primario" id="b-sinc" ${p.activo ? "disabled" : ""}>Sincronizar ahora</button>
+          <button id="b-salir">Cerrar sesión</button>
+        </div>
+        <label class="opcion"><input type="checkbox" id="c-auto" ${c.auto ? "checked" : ""}> Sincronizar sola cada 10 minutos</label>
+      </div>
+      <div class="panel">
+        <h2>Audios en Google Drive</h2>
+        ${!c.drive.disponible ? `<p class="tenue">Esta versión aún no trae la conexión con Google Drive. Llegará en una actualización.</p>`
+        : c.drive.vinculado ? `
+          <p>Vinculado con <b>${esc(c.drive.email || "tu cuenta de Google")}</b>. Los audios se guardan en la carpeta <b>MixMaster</b> de tu Drive, con las mismas carpetas que aquí.</p>
+          <p class="tenue" id="espacio-drive">Mirando el espacio libre…</p>
+          <label class="opcion"><input type="checkbox" id="c-audios" ${c.subir_audios ? "checked" : ""}> Subir también los audios (WAV, MP3…)</label>
+          <div class="acciones"><a class="boton" href="https://drive.google.com/drive/search?q=MixMaster" target="_blank">Abrir mi Drive ↗</a><button id="b-desvincular">Desvincular</button></div>`
+        : `
+          <p>Vincula tu Google Drive para guardar también los audios. Usan tu espacio de Google (15 GB gratis), no el de MixMaster.</p>
+          <p class="tenue">MixMaster solo podrá ver los archivos que crea ella misma en la carpeta MixMaster, nunca el resto de tu Drive.</p>
+          <div class="acciones"><button class="primario" id="b-drive">Vincular Google Drive</button></div>`}
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Cómo funciona</h2>
+      ${listaVeredicto([
+        ["ok", "Lo nuevo o cambiado en este PC se sube; lo que falta aquí se baja."],
+        ["ok", "Nunca se borra nada. Si borras algo en este PC, sigue guardado en la nube."],
+        ["ok", "Un audio nunca se sobrescribe: si hay dos versiones distintas, la de la nube se guarda al lado como «nombre (nube)»."],
+        ["ojo", "Si quitas «Subir también los audios», en otro ordenador verás tus notas y análisis pero no los WAV."],
+      ])}
+    </div>`;
+  $("#b-sinc").onclick = async () => { try { await api("/api/nube/sincronizar", { method: "POST" }); vistaNube(); pieNube(); } catch (e) { aviso(e.message, true); } };
+  $("#b-salir").onclick = async () => { await api("/api/nube/salir", { method: "POST" }); aviso("Sesión cerrada. Tus archivos siguen en este PC."); vistaNube(); pieNube(); };
+  $("#c-auto").onchange = e => api("/api/nube/ajustes", { method: "POST", body: { auto: e.target.checked } });
+  if ($("#c-audios")) $("#c-audios").onchange = e => api("/api/nube/ajustes", { method: "POST", body: { subir_audios: e.target.checked } });
+  if ($("#b-drive")) $("#b-drive").onclick = async () => {
+    try {
+      await api("/api/nube/drive", { method: "POST" });
+      aviso("Se ha abierto Google en tu navegador. Acepta el permiso y vuelve aquí.");
+      esperarDrive(0);
+    } catch (e) { aviso(e.message, true); }
+  };
+  if ($("#b-desvincular")) $("#b-desvincular").onclick = async () => { await api("/api/nube/drive", { method: "DELETE" }); aviso("Drive desvinculado. Tus audios siguen en tu Drive y en este PC."); vistaNube(); };
+  if ($("#espacio-drive")) api("/api/nube/espacio").then(e => {
+    $("#espacio-drive").textContent = e.limite ? `Usas ${gb(e.usado)} de ${gb(e.limite)} de tu Google Drive.` : `Usas ${gb(e.usado)} de tu Google Drive.`;
+  }).catch(() => ($("#espacio-drive").textContent = ""));
+  if (p.activo) { clearTimeout(vistaNube.t); vistaNube.t = setTimeout(() => location.hash === "#/nube" && vistaNube(), 2000); }
+}
+
+async function esperarDrive(n) {
+  if (n > 90 || location.hash !== "#/nube") return;
+  const c = await api("/api/nube").catch(() => null);
+  if (c && c.drive.vinculado) { aviso("Google Drive vinculado"); vistaNube(); pieNube(); return; }
+  setTimeout(() => esperarDrive(n + 1), 2000);
+}
+
 // ------------------------------------------------------------ router
 
 async function router() {
@@ -1546,7 +1679,7 @@ async function router() {
     }
     if (ruta !== "tema") pararAB();
     if (ruta === "ficha") return await vistaFicha(partes.slice(1).join("/"));
-    ({ temas: vistaTemas, separar: vistaSeparar, catalogo: vistaCatalogo, cuentas: vistaCuentas, referencias: vistaReferencias, exportar: vistaExportar, ajustes: vistaAjustes }[ruta] || vistaTemas)();
+    ({ temas: vistaTemas, separar: vistaSeparar, catalogo: vistaCatalogo, cuentas: vistaCuentas, nube: vistaNube, referencias: vistaReferencias, exportar: vistaExportar, ajustes: vistaAjustes }[ruta] || vistaTemas)();
   } catch (e) {
     vista.innerHTML = `<div class="panel vacio"><h2>Algo ha fallado</h2>${esc(e.message)}</div>`;
   }
@@ -1554,3 +1687,4 @@ async function router() {
 
 window.addEventListener("hashchange", router);
 router();
+pieNube();
