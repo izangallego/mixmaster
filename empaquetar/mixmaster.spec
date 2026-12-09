@@ -7,11 +7,14 @@ from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 datas = [("../app/static", "app/static"), ("../app/mixmaster.ico", "app"),
          ("../app/descargar.py", "app"), ("../scripts/analiza_mezcla.py", "scripts"),
-         ("../scripts/compara_matchering.py", "scripts"), ("../scripts/mapa_pistas.py", "scripts")]
+         ("../scripts/compara_matchering.py", "scripts"), ("../scripts/mapa_pistas.py", "scripts"), ("../scripts/separar_pistas.py", "scripts")]
 binaries, hidden = [], ["servidor", "actualizar", "uvicorn.logging", "uvicorn.loops.auto", "uvicorn.protocols.http.auto",
                         "uvicorn.protocols.websockets.auto", "uvicorn.lifespan.on", "multipart",
-                        "pyloudnorm", "soundfile", "scipy.signal", "matplotlib.backends.backend_agg"]
-for paquete in ("matchering", "soundfile", "imageio_ffmpeg", "webview", "pyloudnorm", "resampy"):
+                        "pyloudnorm", "soundfile", "scipy.signal", "matplotlib.backends.backend_agg",
+                        # los pesos de Demucs están guardados con pickle y citan numpy.core.multiarray
+                        "numpy.core", "numpy.core.multiarray", "numpy.core._multiarray_umath", "numpy._core.multiarray"]
+for paquete in ("matchering", "soundfile", "imageio_ffmpeg", "webview", "pyloudnorm", "resampy",
+                "demucs", "dora", "openunmix", "julius", "einops", "torchaudio"):
     try:
         d, b, h = collect_all(paquete)
         datas += d; binaries += b; hidden += h

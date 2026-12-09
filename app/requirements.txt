@@ -5,3 +5,4 @@ pywebview>=5.0
 yt-dlp
 imageio-ffmpeg
 python-multipart
+demucs==4.0.1  # separar pistas (trae torch; en Windows y Mac es la versión para CPU)

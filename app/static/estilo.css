@@ -340,3 +340,8 @@ pre.log { background: #090b0e; border: 1px solid var(--borde); border-radius: 8p
 .video span { display: flex; flex-direction: column; min-width: 0; }
 .video b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .video small { color: var(--tenue); }
+.pistas-sep { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin-top: 12px; }
+.pista-sep { background: var(--panel2); border-radius: 9px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.pista-sep b { text-transform: capitalize; }
+.pista-sep audio { width: 100%; height: 32px; }
+.separada .acciones { margin-left: auto; display: flex; gap: 8px; }

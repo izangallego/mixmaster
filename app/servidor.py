@@ -28,7 +28,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 # CONGELADA = empaquetada con PyInstaller (instalador para otros PCs, sin Python ni repo)
 CONGELADA = getattr(sys, "frozen", False)
 if CONGELADA:
@@ -219,14 +219,14 @@ def carpetas_version(base: Path, prefijo: str):
 TRABAJOS: dict = {}
 
 
-def lanzar(tipo: str, tema: str, cmd: list, al_terminar=None):
+def lanzar(tipo: str, tema: str, cmd: list, al_terminar=None, env_extra=None):
     tid = uuid.uuid4().hex[:10]
     t = {"id": tid, "tipo": tipo, "tema": tema, "estado": "en curso", "log": [],
          "inicio": time.time(), "fin": None, "resultado": None}
     TRABAJOS[tid] = t
 
     def run():
-        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1", MPLBACKEND="Agg")
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1", MPLBACKEND="Agg", **(env_extra or {}))
         try:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     text=True, encoding="utf-8", errors="replace", env=env,
@@ -547,6 +547,10 @@ def carpeta_destino(destino: str) -> Path:
         d = dentro_de_raiz("Referencias")
         d.mkdir(exist_ok=True)
         return d
+    if partes == ("Separadas",):
+        d = dentro_de_raiz("Separadas") / "Originales"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
     if len(partes) == 2 and partes[0] in TIPOS:
         d = carpeta_tema(partes[0], partes[1])
         if d.is_dir():
@@ -682,6 +686,75 @@ def paquete(tipo: str, nombre: str, analisis: str | None = None):
 def _url(s):
     from urllib.parse import quote
     return quote(s)
+
+
+# ---------------------------------------------------------------- separar pistas (Demucs)
+
+MODELOS_SEPARAR = {"htdemucs": "4 pistas", "htdemucs_6s": "6 pistas", "htdemucs_ft": "4 pistas, más calidad"}
+
+
+def separar_disponible():
+    try:
+        import importlib.util
+        return all(importlib.util.find_spec(m) for m in ("torch", "demucs"))
+    except Exception:
+        return False
+
+
+@app.get("/api/separadas")
+def separadas():
+    base = raiz() / "Separadas"
+    orig = base / "Originales"
+    resultados = []
+    if base.is_dir():
+        for d in sorted((x for x in base.iterdir() if x.is_dir() and x.name != "Originales"),
+                        key=lambda x: -x.stat().st_mtime):
+            resultados.append({"nombre": d.name, "carpeta": rel(d), "fecha": d.stat().st_mtime,
+                               "wavs": [info_wav(w) for w in sorted(d.glob("*.wav"))]})
+    return {"disponible": separar_disponible(), "modelos": MODELOS_SEPARAR,
+            "originales": [info_wav(w) for w in sorted(orig.glob("*.wav"), key=lambda x: -x.stat().st_mtime)] if orig.is_dir() else [],
+            "resultados": resultados}
+
+
+class Separar(BaseModel):
+    ruta: str
+    modelo: str = "htdemucs"
+
+
+@app.post("/api/separar")
+def separar(s: Separar):
+    if not separar_disponible():
+        raise HTTPException(400, "La separación de pistas no está instalada en este equipo")
+    if s.modelo not in MODELOS_SEPARAR:
+        raise HTTPException(400, "Modelo no válido")
+    origen = dentro_de_raiz(s.ruta)
+    if not origen.is_file() or origen.suffix.lower() != ".wav":
+        raise HTTPException(400, "No encuentro la canción")
+    base = raiz() / "Separadas"
+    salida = ruta_libre(base, nombre_seguro(origen.stem))
+    modelos = DATOS / "modelos"
+    modelos.mkdir(parents=True, exist_ok=True)
+    cmd = [*PY, str(SCRIPTS / "separar_pistas.py"), str(origen), "--salida", str(salida), "--modelo", s.modelo]
+    return lanzar("separar", rel(salida), cmd, al_terminar=lambda: {"carpeta": rel(salida)},
+                  env_extra={"TORCH_HOME": str(modelos)})
+
+
+class ATema(BaseModel):
+    carpeta: str
+
+
+@app.post("/api/separadas/a-tema")
+def separadas_a_tema(a: ATema):
+    """Copia las pistas separadas a un tema nuevo de «Mezclar por pistas» (no mueve ni borra nada)."""
+    import shutil
+    origen = dentro_de_raiz(a.carpeta)
+    if origen.parent != raiz() / "Separadas" or not origen.is_dir():
+        raise HTTPException(400, "Carpeta no válida")
+    destino = ruta_libre(raiz() / "Pistas", nombre_seguro(origen.name))
+    destino.mkdir(parents=True)
+    for w in sorted(origen.glob("*.wav")):
+        shutil.copy2(w, destino / w.name)
+    return {"tipo": "Pistas", "nombre": destino.name}
 
 
 # ---------------------------------------------------------------- catálogo y lanzamientos

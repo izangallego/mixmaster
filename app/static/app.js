@@ -156,7 +156,7 @@ function vigilar(t, alTerminar) {
     const log = document.querySelector(`[data-log="${t.id}"]`);
     if (log) { log.textContent = act.log.join("\n"); log.scrollTop = log.scrollHeight; }
     if (act.estado === "en curso") return setTimeout(tick, 800);
-    if (act.estado === "hecho") aviso(`${{ analisis: "Análisis", matchering: "Máster", descarga: "Descarga", mapa: "Mapa" }[act.tipo]} terminado: ${act.tema}`);
+    if (act.estado === "hecho") aviso(`${{ analisis: "Análisis", matchering: "Máster", descarga: "Descarga", mapa: "Mapa", separar: "Separación" }[act.tipo]} terminado: ${act.tema}`);
     else aviso(`Ha fallado: ${act.tema}. Mira el registro.`, true);
     alTerminar?.(act);
     setTimeout(() => { vigilados.delete(t.id); pintarTrabajos(); }, 8000);
@@ -167,7 +167,7 @@ function vigilar(t, alTerminar) {
 function pintarTrabajos() {
   $("#trabajos").innerHTML = [...vigilados.values()].map(({ t }) => `
     <div class="trabajo ${t.estado === "hecho" ? "hecho" : t.estado === "error" ? "error" : ""}">
-      ${{ analisis: "Analizando", matchering: "Masterizando", descarga: "Descargando", mapa: "Haciendo el mapa" }[t.tipo]} · ${esc(t.tema.split("/").at(-1))}
+      ${{ analisis: "Analizando", matchering: "Masterizando", descarga: "Descargando", mapa: "Haciendo el mapa", separar: "Separando" }[t.tipo]} · ${esc(t.tema.split("/").at(-1))}
       <div class="barra"></div>
     </div>`).join("");
 }
@@ -1363,6 +1363,57 @@ async function vistaFicha(id) {
 
 const ESTADOS_ORDEN = e => ["idea", "mezcla", "master", "listo", "programado", "publicado"].indexOf(e);
 
+// ------------------------------------------------------------ separar pistas
+
+const ICONO_PISTA = { voz: "🎤", bateria: "🥁", bajo: "🎸", melodias: "🎹", guitarra: "🎸", piano: "🎹" };
+const NOMBRE_PISTA = { voz: "Voz", bateria: "Batería", bajo: "Bajo", melodias: "Melodías", guitarra: "Guitarra", piano: "Piano" };
+
+async function vistaSeparar() {
+  const d = await api("/api/separadas");
+  const enCurso = [...vigilados.values()].map(v => v.t).filter(x => x.tipo === "separar" && x.estado === "en curso");
+  vista.innerHTML = `
+    <div class="cabecera"><h1>Separar pistas</h1></div>
+    <p class="tenue intro">Saca la voz, la batería, el bajo y las melodías de cualquier canción: para samplear, hacer un remix, practicar o estudiar cómo está mezclado un tema que te gusta. Se hace en tu ordenador con Demucs; tarda entre 1 y 3 veces lo que dura la canción.</p>
+    ${!d.disponible ? `<div class="panel alerta">${listaVeredicto([["mal", "La separación de pistas no está instalada en este equipo. Actualiza MixMaster a la última versión."]])}</div>` : ""}
+    ${panelAnadir("Separadas", "1. Añade la canción", "Un archivo o un enlace (YouTube, SoundCloud…). Con un WAV o FLAC sale mejor que con un enlace, que llega comprimido.")}
+    ${d.originales.length ? `<div class="panel">
+      <h2>2. Elige la canción y sepárala</h2>
+      <div class="fila" style="margin:10px 0">
+        <label>Modo<select id="sep-modelo">${Object.entries(d.modelos).map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select></label>
+        <span class="tenue" style="align-self:flex-end">4 pistas: voz, batería, bajo y melodías · 6 pistas: además guitarra y piano · más calidad: tarda unas 4 veces más</span>
+      </div>
+      <table>${d.originales.slice(0, 12).map(o => `<tr><td>${esc(sinWav(o.nombre))}</td><td class="n">${duracion(o.duracion)}</td>
+        <td><audio controls preload="none" src="${archivoUrl(o.ruta)}" style="height:30px"></audio></td>
+        <td><button class="primario" data-sep="${esc(o.ruta)}" ${d.disponible ? "" : "disabled"}>Separar</button></td></tr>`).join("")}</table>
+    </div>` : ""}
+    ${enCurso.map(t => `<div class="panel"><h2>Separando ${esc(t.tema.split("/").at(-1))}…</h2><pre class="log" data-log="${t.id}">${esc(t.log.join("\n"))}</pre></div>`).join("")}
+    ${d.resultados.length ? `<h2 class="sub">Pistas separadas</h2>${d.resultados.map(r => `
+      <div class="panel separada">
+        <div class="fila"><h2>${esc(r.nombre)}</h2><span class="tenue">${fecha(r.fecha)}</span>
+          <div class="acciones">
+            ${ESTADO.puede_abrir ? `<button data-abrir="${esc(r.carpeta)}">Abrir carpeta</button>` : ""}
+            <button data-atema="${esc(r.carpeta)}" ${r.wavs.length > 1 ? "" : "disabled"}>Mezclar estas pistas</button>
+          </div></div>
+        ${r.wavs.length ? `<div class="pistas-sep">${r.wavs.map(w => `<div class="pista-sep"><b>${ICONO_PISTA[sinWav(w.nombre)] || "🎵"} ${esc(NOMBRE_PISTA[sinWav(w.nombre)] || sinWav(w.nombre))}</b>
+          <audio controls preload="none" src="${archivoUrl(w.ruta)}"></audio></div>`).join("")}</div>` : `<p class="tenue">Todavía sin pistas (¿sigue separando o falló?).</p>`}
+      </div>`).join("")}` : ""}`;
+  activarAnadir(vista, vistaSeparar);
+  vista.querySelectorAll("[data-sep]").forEach(b => (b.onclick = async () => {
+    try {
+      const t = await api("/api/separar", { method: "POST", body: { ruta: b.dataset.sep, modelo: $("#sep-modelo").value } });
+      vigilar(t, () => { if (location.hash.startsWith("#/separar")) vistaSeparar(); });
+      vistaSeparar();
+    } catch (e) { aviso(e.message, true); }
+  }));
+  vista.querySelectorAll("[data-abrir]").forEach(b => (b.onclick = () => api("/api/abrir", { method: "POST", body: { ruta: b.dataset.abrir } }).catch(e => aviso(e.message, true))));
+  vista.querySelectorAll("[data-atema]").forEach(b => (b.onclick = async () => {
+    try {
+      const t = await api("/api/separadas/a-tema", { method: "POST", body: { carpeta: b.dataset.atema } });
+      location.hash = `#/tema/Pistas/${encodeURIComponent(t.nombre)}`;
+    } catch (e) { aviso(e.message, true); }
+  }));
+}
+
 // ------------------------------------------------------------ mis cuentas
 
 const CUENTAS = [
@@ -1495,7 +1546,7 @@ async function router() {
     }
     if (ruta !== "tema") pararAB();
     if (ruta === "ficha") return await vistaFicha(partes.slice(1).join("/"));
-    ({ temas: vistaTemas, catalogo: vistaCatalogo, cuentas: vistaCuentas, referencias: vistaReferencias, exportar: vistaExportar, ajustes: vistaAjustes }[ruta] || vistaTemas)();
+    ({ temas: vistaTemas, separar: vistaSeparar, catalogo: vistaCatalogo, cuentas: vistaCuentas, referencias: vistaReferencias, exportar: vistaExportar, ajustes: vistaAjustes }[ruta] || vistaTemas)();
   } catch (e) {
     vista.innerHTML = `<div class="panel vacio"><h2>Algo ha fallado</h2>${esc(e.message)}</div>`;
   }

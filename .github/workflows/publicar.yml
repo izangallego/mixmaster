@@ -46,7 +46,7 @@ jobs:
           - runner: macos-15-intel
             arq: Intel
             # llvmlite/numba (vía matchering) ya no publican ruedas nuevas para Mac Intel
-            fijar: "numba==0.62.1 llvmlite==0.45.1"
+            fijar: "numba==0.62.1 llvmlite==0.45.1 'numpy<2'"
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -78,6 +78,9 @@ jobs:
           ls /tmp/mm/master /tmp/mm/master/analisis_salida
           test -f /tmp/mm/master/COMPARACION.md
           test -f /tmp/mm/master/analisis_salida/medidas.json
+          SEP=$(find dist/MixMaster.app -name separar_pistas.py | head -1)
+          TORCH_HOME=/tmp/mm/modelos "$APP" "$SEP" /tmp/mm/mezcla.wav --salida /tmp/mm/sep
+          ls /tmp/mm/sep && test -f /tmp/mm/sep/voz.wav
       - name: Crear .dmg
         run: |
           mkdir -p dmg && cp -R dist/MixMaster.app dmg/ && ln -s /Applications dmg/Aplicaciones
@@ -117,6 +120,9 @@ jobs:
           ./dist/MixMaster/MixMaster.exe "$SCRIPT" mm/mezcla.wav --salida mm/analisis
           ls mm/analisis
           test -f mm/analisis/medidas.json
+          SEP=$(find dist/MixMaster -name separar_pistas.py | head -1)
+          TORCH_HOME=mm/modelos ./dist/MixMaster/MixMaster.exe "$SEP" mm/mezcla.wav --salida mm/sep
+          ls mm/sep && test -f mm/sep/voz.wav
       - name: Instalador (Inno Setup)
         shell: pwsh
         run: |
