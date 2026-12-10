@@ -250,7 +250,7 @@ pre.log { background: var(--fondo-hundido); border: 1px solid var(--borde); bord
 .paso .txt b { font-size: 13px; color: var(--texto); }
 .paso .txt small { color: var(--tenue); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .paso.hecho .num { background: color-mix(in srgb, var(--ok) 18%, transparent); border-color: var(--ok); color: var(--ok); }
-.paso.actual .num { background: var(--degradado); border-color: transparent; color: var(--sobre-acento); }
+.paso.actual .num { background: var(--acento); border-color: var(--acento); color: var(--sobre-acento); }
 .paso.sel { border-color: var(--acento); box-shadow: 0 0 0 1px var(--acento) inset; }
 .paso-detalle h2 { font-size: 20px; margin-bottom: 6px; }
 .paso-detalle > p { max-width: 720px; color: var(--texto-suave); }
