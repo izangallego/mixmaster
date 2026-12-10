@@ -1246,7 +1246,9 @@ function incrustado(tipo, url) {
       if (id) return `<iframe class="embed video" src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}" allowfullscreen loading="lazy"></iframe>`;
     }
     if (tipo === "soundcloud" && /soundcloud\.com$/.test(u.hostname)) {
-      return `<iframe class="embed" height="166" src="https://w.soundcloud.com/player/?url=${encodeURIComponent(url)}&color=%23ffb020&visual=false" loading="lazy"></iframe>`;
+      // El color del reproductor sale de la paleta (variable --acento de estilo.css).
+      const color = getComputedStyle(document.documentElement).getPropertyValue("--acento").trim() || "";
+      return `<iframe class="embed" height="166" src="https://w.soundcloud.com/player/?url=${encodeURIComponent(url)}&color=${encodeURIComponent(color)}&visual=false" loading="lazy"></iframe>`;
     }
   } catch { }
   return "";

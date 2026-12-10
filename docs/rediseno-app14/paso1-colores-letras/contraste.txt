@@ -1,0 +1,14 @@
+texto          15.87 15.51 14.89 13.73 12.37 OK
+texto-suave    11.74 11.47 11.02 10.16  9.16 OK
+tenue           6.12  5.98  5.74  5.29  4.77 OK
+acento-claro    8.31  8.13  7.80  7.19  6.48 OK
+acento2-claro   7.13  6.97  6.69  6.17  5.56 OK
+ok             10.10  9.87  9.48  8.74  7.87 OK
+ojo            11.63 11.37 10.91 10.06  9.07 OK
+mal             7.02  6.86  6.59  6.07  5.47 OK
+info            7.63  7.46  7.17  6.61  5.95 OK
+blanco sobre #3D6BF0: 4.61
+blanco sobre #3563E8: 5.12
+blanco sobre #2F56D0: 6.24
+apagado (deshabilitado, no exige 4,5) sobre panel2: 2.74
+cabeceras: ['fondo', 'lateral', 'panel', 'panel2', 'panel3']
