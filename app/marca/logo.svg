@@ -2,10 +2,10 @@
   <!-- Logo de la app: una S hecha con una onda de sonido que abajo se abre en 3 pistas
        (coral, turquesa y amarillo). El nombre visible va aparte, en app/marca.py.
        Al cambiar este archivo: python empaquetar/iconos.py (rehace mixmaster.ico y mixmaster.icns). -->
-  <!-- En pequeño (hasta 48 px) se quitan las rayitas y se engordan los trazos para que
+  <!-- En pequeño (hasta 64 px) se quitan las rayitas y se engordan los trazos para que
        se lea bien: lo hace este bloque @media (navegador) y empaquetar/iconos.py. -->
   <style>
-    @media (max-width: 48px) {
+    @media (max-width: 64px) {
       .onda { display: none; }
       .trazo { stroke-width: 40; }
       .tira { stroke-width: 15; }
@@ -13,7 +13,9 @@
     }
   </style>
   <rect class="fondo" x="4" y="4" width="248" height="248" rx="56" fill="#FBF5EC" stroke="#E6DCCB" stroke-width="4"/>
-  <path class="trazo" d="M168.9 67.0 A38 38 0 1 0 136.0 124.0 A38 38 0 0 1 173.6 156.7" fill="none" stroke="#3A4150" stroke-width="34" stroke-linecap="round"/>
+  <path class="trazo" d="M168.9 67.0 A38 38 0 1 0 136.0 124.0 A38 38 0 0 1 173.6 156.7" fill="none" stroke="#3A4150" stroke-width="34"/>
+  <!-- remate redondeado solo al principio de la S (abajo se une a las tiras sin remate) -->
+  <path class="trazo" d="M168.9 67.0 l0.01 0" fill="none" stroke="#3A4150" stroke-width="34" stroke-linecap="round"/>
   <path class="tira" d="M185.9 158.5 A50 50 0 0 1 131.6 211.8 C103.7 209.4 72.0 215.0 48.0 224.0" fill="none" stroke="#F26B5B" stroke-width="10" stroke-linecap="round"/>
   <path class="tira" d="M173.9 159.3 A38 38 0 0 1 132.7 199.9 C104.8 197.4 74.0 200.0 50.0 209.0" fill="none" stroke="#3AAFA3" stroke-width="10" stroke-linecap="round"/>
   <path class="tira" d="M161.9 160.2 A26 26 0 0 1 133.7 187.9 C105.8 185.5 70.0 174.0 46.0 183.0" fill="none" stroke="#F4C14A" stroke-width="10" stroke-linecap="round"/>
