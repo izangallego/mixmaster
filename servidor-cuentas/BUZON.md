@@ -54,7 +54,7 @@ Cualquier otro campo que mande la app (cuenta, estado…) se ignora: los pone el
 
 | Variable | Obligatoria | Qué es |
 | --- | --- | --- |
-| `NOTION_BUZON` | sí (para que llegue a Notion) | Clave de la integración de Notion «MixMaster buzón», conectada **solo** a la base Buzón de apps. La pega Izan. |
+| `NOTION_BUZON` | sí (para que llegue a Notion) | Clave de la integración de Notion «Buzón de apps» (una sola para los buzones de todas las apps), conectada **solo** a la base Buzón de apps. La misma clave va en cada servidor que tenga buzón. La pega Izan. |
 | `NOTION_BUZON_BASE` | no | Id de la base. Por defecto la base Buzón de apps (`4325c3f249388124a075dbf4922d9225`, no es secreto). |
 | `NOTION_BUZON_APP` | no | Valor de la columna App. Por defecto `Sonvane/APP-14`. |
 | `BUZON_URL_PUBLICA` | no | Dirección pública del servidor para el enlace de la captura. Por defecto `https://mixmaster-api.gibs-ops.com`. |
@@ -63,8 +63,8 @@ Cualquier otro campo que mande la app (cuenta, estado…) se ignora: los pone el
 
 Al VPS solo se llega desde el PC de Izan (Claude Code con Remote Control). Solo se toca `~/mixmaster-pb`. Caddy no cambia.
 
-1. **Notion (Izan)**: Ajustes → Conexiones → Desarrollar o gestionar integraciones → **Nueva integración interna** «MixMaster buzón», con permisos de leer, insertar y actualizar contenido y **sin** información de usuarios. Copiar la clave **sin pegarla en ningún chat**.
-2. **Notion (Izan)**: abrir la base **Buzón de apps** → menú ··· → Conexiones → añadir «MixMaster buzón» (solo en esa base).
+1. **Notion (Izan)**: Ajustes → Conexiones → Desarrollar o gestionar integraciones → **Nueva integración interna** «Buzón de apps» (una sola para todas las apps; si ya existe, no se crea otra), con permisos de leer, insertar y actualizar contenido y **sin** información de usuarios. Copiar la clave **sin pegarla en ningún chat**.
+2. **Notion (Izan)**: abrir la base **Buzón de apps** → menú ··· → Conexiones → añadir «Buzón de apps» (solo en esa base).
 3. **PC de Izan (Claude)**: con la PR ya fusionada (o su rama), en el VPS:
    1. Mirar cómo está montado: versión de PocketBase (`docker exec <contenedor> /pb/pocketbase --version` o la que salga en el panel) — tiene que ser 0.23 o posterior (probado con 0.30.0) —, dónde están `pb_hooks` y `pb_migrations`, dónde está la variable `GOOGLE_SECRETO` y que el puerto de PocketBase solo escucha en 127.0.0.1 (si no, cualquiera podría falsear su IP).
    2. Copia antes de tocar nada: copia de seguridad desde el panel de PocketBase (Ajustes → Copias de seguridad) y, con el contenedor parado, `cp -a ~/mixmaster-pb ~/mixmaster-pb.copia-$(date +%Y%m%d-%H%M)`.
@@ -80,5 +80,5 @@ Al VPS solo se llega desde el PC de Izan (Claude Code con Remote Control). Solo 
 
 - **Dejar de mandar a Notion al momento**: quitar `NOTION_BUZON` y reiniciar el contenedor (los envíos se siguen guardando como pendientes).
 - **Quitar el buzón**: borrar `buzon.pb.js` y `buzon_lib.js` de `~/mixmaster-pb/pb_hooks` y reiniciar. Para borrar también la colección y sus capturas (con copia antes y el contenedor parado): `docker compose run --rm <servicio> /pb/pocketbase migrate down 1 --dir=/pb/pb_data` (rutas según cómo esté montado; deshace la última migración, que tiene que ser la del buzón) y quitar el archivo de la migración.
-- **Notion**: revocar la integración «MixMaster buzón» en Ajustes → Conexiones.
+- **Notion**: revocar la integración «Buzón de apps» en Ajustes → Conexiones (ojo: corta el buzón de **todas** las apps; para cortar solo este, basta con quitar `NOTION_BUZON` de este servidor).
 - Volver atrás del todo: restaurar la copia `~/mixmaster-pb.copia-…`.
