@@ -1054,7 +1054,7 @@ def desvincular_drive():
 
 
 PAGINA_VUELTA = """<!doctype html><meta charset="utf-8"><title>{app}</title>
-<body style="font-family:system-ui;background:#111;color:#eee;display:grid;place-items:center;height:100vh;margin:0">
+<body style="font-family:system-ui;background:#100F12;color:#F3EEE7;display:grid;place-items:center;height:100vh;margin:0">
 <div style="text-align:center"><h1>{titulo}</h1><p>{texto}</p></div>"""
 
 

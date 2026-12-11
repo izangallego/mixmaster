@@ -54,7 +54,7 @@ def main():
     webview.create_window(
         marca.NOMBRE, f"http://127.0.0.1:{puerto}/",
         width=1360, height=900, min_size=(900, 600),
-        background_color="#0B0D14", text_select=True,  # = --fondo de estilo.css (evita un destello de otro tono al abrir)
+        background_color="#100F12", text_select=True,  # = --fondo de estilo.css (evita un destello de otro tono al abrir)
     )
     icono = APP_DIR / "mixmaster.ico"
     webview.start(icon=str(icono) if icono.is_file() else None)

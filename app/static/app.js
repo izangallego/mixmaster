@@ -396,6 +396,13 @@ function veredictoMaster(m) {
 // ------------------------------------------------------------ inicio
 
 const TIPO_TXT = { Mix: "Máster", Diagnostico: "Revisión de mezcla", Pistas: "Mezcla por pistas" };
+// iconos de línea (mismo trazo que los del menú lateral)
+const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const ICONO = {
+  master: svg('<path d="M3 12h3l3-8 4 16 3-8h5"/>'),
+  revisar: svg('<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>'),
+  pistas: svg('<path d="M4 6h16M4 12h16M4 18h16"/>'),
+};
 const TIPO_CLASE = { Mix: "mix", Diagnostico: "diag", Pistas: "pistas" };
 
 async function vistaTemas() {
@@ -416,9 +423,9 @@ async function vistaTemas() {
       </div>
     </div>
     <div class="nuevo">
-      <button class="opcion" data-tipo="Mix"><b>Masterizar un tema</b><span>Sube el premaster de FL, elige una referencia y saca el máster.</span></button>
-      <button class="opcion" data-tipo="Diagnostico"><b>Revisar una mezcla</b><span>Analiza la mezcla y pide a Claude hasta 5 ajustes concretos para FL.</span></button>
-      <button class="opcion" data-tipo="Pistas"><b>Mezclar por pistas</b><span>Sube los stems: la app te dice qué choca con qué y cómo arreglarlo en FL.</span></button>
+      <button class="opcion t-mix" data-tipo="Mix"><span class="ico">${ICONO.master}</span><b>Masterizar un tema</b><span>Sube el premaster de FL, elige una referencia y saca el máster.</span></button>
+      <button class="opcion t-diag" data-tipo="Diagnostico"><span class="ico">${ICONO.revisar}</span><b>Revisar una mezcla</b><span>Analiza la mezcla y pide a Claude hasta 5 ajustes concretos para FL.</span></button>
+      <button class="opcion t-pistas" data-tipo="Pistas"><span class="ico">${ICONO.pistas}</span><b>Mezclar por pistas</b><span>Sube los stems: la app te dice qué choca con qué y cómo arreglarlo en FL.</span></button>
     </div>
     <div class="panel" id="nt" hidden>
       <h2 id="nt-titulo"></h2>
@@ -428,13 +435,13 @@ async function vistaTemas() {
         <button id="nt-cancelar" class="fantasma">Cancelar</button>
       </div>
     </div>
-    <div class="fila" style="margin:26px 0 12px"><h2>Mis temas</h2><span class="tenue">${temas.length}</span></div>
+    <div class="seccion"><h2 class="rotulo">Mis temas</h2><span class="tenue mono">${temas.length}</span></div>
     ${temas.length ? `<div class="rejilla">${temas.map(t => `
-      <a class="panel tema" href="#/tema/${encodeURIComponent(t.tipo)}/${encodeURIComponent(t.nombre)}">
+      <a class="panel tema t-${TIPO_CLASE[t.tipo]}" href="#/tema/${encodeURIComponent(t.tipo)}/${encodeURIComponent(t.nombre)}">
         <span class="etiqueta ${TIPO_CLASE[t.tipo]}">${TIPO_TXT[t.tipo]}</span>
         <h3>${esc(t.nombre)}</h3>
         <div class="progreso"><i style="width:${Math.round(progreso(t) * 100)}%"></i></div>
-        <div class="contadores"><span>${estadoTxt(t)}</span><span class="tenue">${fecha(t.modificado)}</span></div>
+        <div class="contadores"><span>${estadoTxt(t)}</span><span class="tenue mono">${fecha(t.modificado)}</span></div>
       </a>`).join("")}</div>`
       : vacio("Aún no hay temas", "Empieza con uno de los tres botones de arriba: masterizar, revisar una mezcla o mezclar por pistas.")}`;
   let tipo = "Mix";
@@ -480,14 +487,25 @@ async function vistaTema(tipo, nombre) {
         ${ESTADO.puede_abrir ? `<button id="abrir" title="Abre la carpeta del tema en tu ordenador">Abrir carpeta</button>` : ""}
       </div>
     </div>
-    <div class="pestanas" role="tablist">${pestanas.map(([k, n]) => `<button role="tab" aria-selected="${k === pestanaTema}" data-p="${k}" class="${k === pestanaTema ? "activa" : ""}">${n}</button>`).join("")}</div>
-    <div id="contenido"></div>`;
+    <div class="pestanas" role="tablist" aria-label="Partes del tema">${pestanas.map(([k, n]) => `<button role="tab" id="tab-${k}" aria-controls="contenido" aria-selected="${k === pestanaTema}" tabindex="${k === pestanaTema ? 0 : -1}" data-p="${k}" class="${k === pestanaTema ? "activa" : ""}">${n}</button>`).join("")}</div>
+    <div id="contenido" role="tabpanel" aria-labelledby="tab-${pestanaTema}"></div>`;
   vista.querySelectorAll(".pestanas button").forEach(b => (b.onclick = async e => {
     pestanaTema = b.dataset.p;
     const conTeclado = e.detail === 0;
     await router();
     if (conTeclado) $(`.pestanas button[data-p="${pestanaTema}"]`)?.focus();
   }));
+  // flechas izquierda/derecha, Inicio y Fin: van a la pestaña de al lado (y la abren), como en cualquier programa
+  $(".pestanas", vista).onkeydown = e => {
+    const botones = [...vista.querySelectorAll(".pestanas button")];
+    const i = botones.indexOf(document.activeElement);
+    if (i < 0) return;
+    const j = { ArrowRight: (i + 1) % botones.length, ArrowLeft: (i - 1 + botones.length) % botones.length, Home: 0, End: botones.length - 1 }[e.key];
+    if (j === undefined) return;
+    e.preventDefault();
+    botones[j].focus();
+    botones[j].click();
+  };
   if ($("#abrir")) $("#abrir").onclick = () => api("/api/abrir", { method: "POST", body: { ruta: t.carpeta } }).catch(e => aviso(e.message, true));
   const c = $("#contenido");
   ({ guia: pGuia, mapa: pMapa, archivos: pArchivos, analisis: pAnalisis, master: pMaster, comparar: pComparar, versiones: pVersiones, notas: pNotas })[pestanaTema](c, t);
@@ -975,6 +993,7 @@ function playAB(desde) {
 
 async function pComparar(c, t) {
   pararAB();
+  c.innerHTML = `<div class="panel">${cargando()}</div>`;
   const refs = await api("/api/referencias").catch(() => []);
   const candidatos = [
     ...t.wavs.map(w => ({ ruta: w.ruta, nombre: w.nombre })),
@@ -1495,6 +1514,7 @@ async function vistaSeparar() {
         <td><audio controls preload="none" src="${archivoUrl(o.ruta)}" style="height:30px"></audio></td>
         <td><button class="primario" data-sep="${esc(o.ruta)}" ${d.disponible ? "" : "disabled"}>Separar</button></td></tr>`).join("")}</table>
     </div>` : ""}
+    ${!d.originales.length && !d.resultados.length && !enCurso.length ? vacio("Aún no has separado ninguna canción", "Añade una canción arriba (un archivo o un enlace) y aquí podrás elegirla y sacar sus pistas.") : ""}
     ${enCurso.map(t => `<div class="panel en-curso"><h2>Separando ${esc(t.tema.split("/").at(-1))}…</h2><pre class="log" data-log="${t.id}">${esc(t.log.join("\n"))}</pre></div>`).join("")}
     ${d.resultados.length ? `<h2 class="sub">Pistas separadas</h2>${d.resultados.map(r => `
       <div class="panel separada">
@@ -1808,7 +1828,17 @@ async function router(recarga = false) {
   } finally {
     clearTimeout(t);
     if (recarga && n === router.n) scrollTo(0, y);
+    // lectores de pantalla: dicen en qué pantalla estás al cambiar (no al volver a pintar la misma)
+    if (!recarga && n === router.n) anunciar($("#vista h1")?.textContent || $("#vista h2")?.textContent || "");
   }
+}
+
+// Aviso solo para lectores de pantalla (no se ve). Se vacía antes para que repita aunque el texto sea igual.
+function anunciar(texto) {
+  const el = $("#lector");
+  if (!el || !texto) return;
+  el.textContent = "";
+  setTimeout(() => (el.textContent = texto.trim()), 50);
 }
 
 // Cualquier pintado de la vista cancela el esqueleto pendiente.
