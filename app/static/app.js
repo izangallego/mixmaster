@@ -1075,6 +1075,11 @@ function vistaAjustes() {
       <h2>Dependencias de Python</h2>
       <table>${Object.entries(e.dependencias).map(([k, v]) => `<tr><td class="mono">${k}</td><td>${v ? '<span class="sube">instalada</span>' : '<span class="baja">falta</span>'}</td></tr>`).join("")}</table>
       ${Object.values(e.dependencias).some(v => !v) ? `<p class="tenue">Cierra la app y vuelve a abrir <span class="mono">iniciar.bat</span>: instala lo que falte.</p>` : ""}
+    </div>
+    <div class="panel">
+      <h2>Sugerencias y errores</h2>
+      <p class="tenue">¿Algo no funciona o se te ocurre una mejora? Cuéntanoslo desde aquí.</p>
+      <button data-abrir-buzon>Enviar una sugerencia o un error</button>
     </div>`;
   $("#buscar-act").onclick = async () => {
     const b = $("#buscar-act"); b.disabled = true; b.textContent = "Buscando…";

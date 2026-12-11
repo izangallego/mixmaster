@@ -398,3 +398,53 @@ label.opcion input { width: 16px; height: 16px; accent-color: var(--acento); mar
 .estado-sinc:empty { display: none; }
 .pie a { color: inherit; text-decoration: none; }
 .pie a:hover { text-decoration: underline; }
+
+/* ============================================================ buzón: sugerencias y errores */
+.buzon-boton { justify-content: center; font-size: 13px; color: var(--texto-suave); background: none; border-color: var(--borde); }
+.buzon-boton::before { content: "✉"; color: var(--acento-claro); }
+.buzon-boton:hover { color: var(--texto); }
+.buzon-velo { position: fixed; inset: 0; background: var(--velo); display: grid; place-items: center; z-index: 12; padding: 24px; overflow-y: auto; }
+.buzon { width: min(560px, 100%); background: var(--panel); border: 1px solid var(--borde-fuerte); border-radius: var(--radio);
+  padding: 20px 22px; display: flex; flex-direction: column; gap: 14px; box-shadow: var(--sombra-flotante); max-height: calc(100vh - 48px); overflow-y: auto; }
+.buzon-cab { display: flex; align-items: center; gap: 10px; }
+.buzon-cab h2 { font-size: 18px; }
+.buzon-cerrar { margin-left: auto; background: none; border-color: transparent; color: var(--tenue); padding: 4px 10px; }
+.buzon-cerrar:hover { color: var(--texto); }
+.buzon-nota { margin: -6px 0 0; font-size: 12px; color: var(--tenue); }
+.buzon-msg { font-size: 13px; padding: 10px 12px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--borde); border-left: 3px solid var(--info); }
+.buzon-msg.ok { border-left-color: var(--ok); }
+.buzon-msg.ojo { border-left-color: var(--ojo); }
+.buzon-msg.error { border-left-color: var(--mal); color: var(--texto); }
+.buzon-tipos { border: 0; padding: 0; margin: 0; min-width: 0; }
+.buzon-tipos legend { font-size: 12px; color: var(--tenue); padding: 0; margin-bottom: 4px; }
+.buzon-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; background: var(--fondo); border: 1px solid var(--borde); border-radius: 10px; padding: 3px; }
+.buzon-seg label { position: relative; flex-direction: row; cursor: pointer; font-size: 13px; color: var(--tenue); }
+.buzon-tipos input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.buzon-tipos span { padding: 6px 14px; border-radius: 7px; }
+.buzon-tipos label:hover span { color: var(--texto); }
+.buzon-tipos input:checked + span { background: var(--panel2); color: var(--texto); box-shadow: inset 0 -2px 0 var(--acento); }
+.buzon-tipos input:focus-visible + span { outline: 2px solid var(--acento-claro); outline-offset: 1px; }
+.buzon-campo { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--tenue); }
+.buzon textarea { min-height: 130px; font-family: var(--letra); font-size: 14px; }
+.buzon textarea[aria-invalid="true"], .buzon input[aria-invalid="true"] { border-color: var(--mal); }
+.buzon-contador { display: flex; justify-content: space-between; gap: 10px; font-size: 11px; }
+#buzon-pista { color: var(--ojo); }
+.buzon-zona { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 16px; text-align: center; cursor: pointer;
+  border: 1.5px dashed var(--borde-fuerte); border-radius: 10px; color: var(--texto); font-size: 13px; transition: .15s; }
+.buzon-zona b { color: var(--acento-claro); }
+.buzon-zona small { color: var(--tenue); font-size: 11px; }
+.buzon-zona:hover, .buzon-zona.encima { border-color: var(--acento); background: color-mix(in srgb, var(--acento) 6%, transparent); }
+.buzon-zona:focus-visible { outline: 2px solid var(--acento-claro); outline-offset: 2px; }
+.buzon-captura { display: flex; align-items: center; gap: 12px; padding: 8px; background: var(--panel2); border: 1px solid var(--borde); border-radius: 10px; }
+.buzon-captura img { width: 96px; height: 60px; object-fit: cover; border-radius: 6px; background: var(--fondo-grafica); flex: none; }
+.buzon-captura span { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; font-size: 12px; color: var(--texto-suave); }
+.buzon-quitar { background: none; border-color: transparent; color: var(--acento-claro); padding: 2px 6px; font-size: 12px; }
+.buzon-quitar:hover { background: color-mix(in srgb, var(--acento) 12%, transparent); border-color: transparent; }
+.buzon-casilla { flex-direction: row; align-items: center; gap: 8px; font-size: 13px; color: var(--texto); cursor: pointer; }
+.buzon-casilla input { width: 16px; height: 16px; margin: 0; accent-color: var(--acento); }
+.buzon-ver { margin-top: -8px; font-size: 12px; }
+.buzon-ver summary { cursor: pointer; color: var(--tenue); }
+.buzon-ver summary:hover { color: var(--texto); }
+.buzon-ver pre.log { max-height: 160px; margin-top: 6px; font-size: 11px; }
+.buzon-extra { margin: 0; font-size: 12px; color: var(--tenue); }
+.buzon-pie { display: flex; justify-content: flex-end; gap: 8px; }
