@@ -22,6 +22,14 @@ Va encima del paso 1 (PR #9, colores y letras). Usa el hover #3563E8 del paso 1.
 
 ## Comprobaciones
 
+- `pruebas.js` (Playwright, contra la app arrancada en el puerto 8765): 9 pruebas, todas bien:
+  - «Mis cuentas» con YouTube lento no se queda en gris y su error sale con «Reintentar».
+  - La zona de soltar audio y la portada se pueden usar con el teclado.
+  - Las pestañas de un tema muestran que cargan y, si fallan, el error con «Reintentar», que vuelve a cargarlas.
+  - Si una pantalla lenta termina después que otra más rápida, la pantalla correcta vuelve a pintarse sola.
+  - Al cambiar el tipo de un archivo con el teclado, el foco se queda en la etiqueta.
+- `capturas.js` saca todas las capturas de esta carpeta.
+
 - Sin errores de JavaScript en ninguna pantalla (el único 404 es el del tema que no existe, a propósito).
 - Sin colores sueltos: todos salen de las variables de `:root` (lo pide el paso 1).
 - Si el sistema pide «menos movimiento», se paran las animaciones.
