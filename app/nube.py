@@ -28,6 +28,8 @@ import uuid
 import webbrowser
 from pathlib import Path
 
+import marca
+
 SERVIDOR = os.environ.get("MIXMASTER_NUBE", "https://mixmaster-api.gibs-ops.com").rstrip("/")
 
 # El cliente OAuth de Google lo da el servidor (/api/mixmaster/config) y los códigos se
@@ -164,7 +166,7 @@ class Nube:
             "conectado": bool(e.get("token")),
             "usuario": e.get("usuario"),
             "drive": {"disponible": bool(self.google_id()), "vinculado": bool(d.get("refresh")), "email": d.get("email"),
-                      "carpeta": d.get("carpeta_nombre", "MixMaster")},
+                      "carpeta": d.get("carpeta_nombre", marca.CARPETA)},
             "subir_audios": e.get("subir_audios", True),
             "auto": e.get("auto", True),
             "ultima": e.get("ultima"),
@@ -265,7 +267,7 @@ class Nube:
             padre = self._carpeta_drive(partes[:-1])
             nombre = partes[-1]
         else:
-            padre, nombre = "root", "MixMaster"
+            padre, nombre = "root", marca.CARPETA
         q = (f"name = '{nombre.replace(chr(92), chr(92) * 2).replace(chr(39), chr(92) + chr(39))}' and '{padre}' in parents "
              "and mimeType = 'application/vnd.google-apps.folder' and trashed = false")
         r = self._drive("GET", "https://www.googleapis.com/drive/v3/files?" + urllib.parse.urlencode(

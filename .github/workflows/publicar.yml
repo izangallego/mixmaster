@@ -1,4 +1,4 @@
-# Publica una versión nueva de MixMaster cuando cambia VERSION en app/servidor.py:
+# Publica una versión nueva de la app (nombre visible en app/marca.py) cuando cambia VERSION en app/servidor.py:
 # construye los instaladores de Mac (Apple Silicon e Intel) y Windows y crea la
 # release vX.Y.Z en GitHub. La app instalada la detecta y se actualiza sola.
 name: Publicar versión
@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
+      nombre: ${{ steps.v.outputs.nombre }}
       nueva: ${{ steps.v.outputs.nueva }}
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +29,8 @@ jobs:
         run: |
           V=$(python3 empaquetar/version.py)
           echo "version=$V" >> "$GITHUB_OUTPUT"
+          N=$(python3 empaquetar/nombre.py); test -n "$N"
+          echo "nombre=$N" >> "$GITHUB_OUTPUT"
           if gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "nueva=false" >> "$GITHUB_OUTPUT"; echo "La v$V ya está publicada: no se construye nada."
           else
@@ -58,7 +61,8 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r app/requirements.txt pyinstaller pillow ${{ matrix.fijar }}
       - name: Icono .icns
-        run: python -c "from PIL import Image; Image.open('app/mixmaster.ico').save('app/mixmaster.icns')"
+        # lo genera empaquetar/iconos.py desde app/marca/logo.svg; si faltara, se saca del .ico
+        run: test -f app/mixmaster.icns || python -c "from PIL import Image; Image.open('app/mixmaster.ico').save('app/mixmaster.icns')"
       - name: Empaquetar
         run: python -m PyInstaller --noconfirm --clean --distpath dist --workpath build empaquetar/mixmaster.spec
       - name: Prueba (el .app ejecuta los scripts y masteriza)
@@ -73,6 +77,9 @@ jobs:
           sf.write("/tmp/mm/ref.wav", np.stack([y, y], 1), sr, subtype="PCM_16")
           PY
           APP=dist/MixMaster.app/Contents/MacOS/MixMaster
+          # el nombre visible (app/marca.py) se lee bien dentro de la app empaquetada
+          printf 'import marca\nassert isinstance(marca.NOMBRE, str) and marca.NOMBRE\nprint(marca.NOMBRE)\n' > /tmp/mm/marca_ok.py
+          "$APP" /tmp/mm/marca_ok.py
           SCRIPT=$(find dist/MixMaster.app -name compara_matchering.py | head -1)
           "$APP" "$SCRIPT" /tmp/mm/mezcla.wav /tmp/mm/ref.wav --salida /tmp/mm/master
           ls /tmp/mm/master /tmp/mm/master/analisis_salida
@@ -83,9 +90,11 @@ jobs:
           ls /tmp/mm/sep && test -f /tmp/mm/sep/voz.wav && test -f /tmp/mm/sep/bateria.wav && test -f /tmp/mm/sep/instrumental.wav
           grep -q "Voz separada con BS-RoFormer" /tmp/mm/sep.log
       - name: Crear .dmg
+        env:
+          NOMBRE: ${{ needs.version.outputs.nombre }}
         run: |
           mkdir -p dmg && cp -R dist/MixMaster.app dmg/ && ln -s /Applications dmg/Aplicaciones
-          hdiutil create -volname MixMaster -srcfolder dmg -ov -format UDZO "MixMaster-Mac-${{ matrix.arq }}.dmg"
+          hdiutil create -volname "$NOMBRE" -srcfolder dmg -ov -format UDZO "MixMaster-Mac-${{ matrix.arq }}.dmg"
       - uses: actions/upload-artifact@v4
         with:
           name: MixMaster-Mac-${{ matrix.arq }}
@@ -117,6 +126,9 @@ jobs:
           os.makedirs("mm", exist_ok=True)
           sf.write("mm/mezcla.wav", np.stack([x, x], 1) * 0.5, sr, subtype="PCM_24")
           PY
+          # el nombre visible (app/marca.py) se lee bien dentro de la app empaquetada
+          printf 'import marca\nassert isinstance(marca.NOMBRE, str) and marca.NOMBRE\nprint(marca.NOMBRE)\n' > mm/marca_ok.py
+          ./dist/MixMaster/MixMaster.exe mm/marca_ok.py
           SCRIPT=$(find dist/MixMaster -name analiza_mezcla.py | head -1)
           ./dist/MixMaster/MixMaster.exe "$SCRIPT" mm/mezcla.wav --salida mm/analisis
           ls mm/analisis
@@ -127,10 +139,12 @@ jobs:
           grep -q "Voz separada con BS-RoFormer" mm/sep.log
       - name: Instalador (Inno Setup)
         shell: pwsh
+        env:
+          NOMBRE: ${{ needs.version.outputs.nombre }}
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
-          & $iscc /DVersion=${{ needs.version.outputs.version }} empaquetar\mixmaster.iss
+          & $iscc /DVersion=${{ needs.version.outputs.version }} "/DNombre=$env:NOMBRE" empaquetar\mixmaster.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
@@ -150,8 +164,9 @@ jobs:
           merge-multiple: true
       - env:
           GH_TOKEN: ${{ github.token }}
+          NOMBRE: ${{ needs.version.outputs.nombre }}
         run: |
           V=${{ needs.version.outputs.version }}
           ls -l instaladores
           NOTAS=$(git log -1 --format=%B | sed '/^Co-Authored-By/d;/^Claude-Session/d')
-          gh release create "v$V" instaladores/* --repo "$GITHUB_REPOSITORY" --title "MixMaster $V" --notes "$NOTAS"
+          gh release create "v$V" instaladores/* --repo "$GITHUB_REPOSITORY" --title "$NOMBRE $V" --notes "$NOTAS"

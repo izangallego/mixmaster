@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Botones · APP-14 paso 4</title>
+<!-- Usa la hoja de estilo REAL de la app: lo que se ve aquí es lo que sale en la app. -->
+<link rel="stylesheet" href="../../../../app/static/estilo.css">
+<style>
+  /* solo para colocar la hoja (no es estilo de la app) */
+  body { display: block; padding: 32px 36px; }
+  .estados { display: grid; grid-template-columns: 96px repeat(6, auto); gap: 12px 12px; align-items: center; justify-items: start; }
+  .estados small { color: var(--tenue); font-size: 11px; }
+  .tamanos { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .iconos { display: flex; gap: 28px; align-items: flex-end; }
+  .iconos figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--tenue); font-size: 12px; }
+  .iconos .claro { background: var(--texto); padding: 10px; border-radius: 10px; }
+  .iconos img { image-rendering: pixelated; }
+</style>
+</head>
+<body>
+<h1>Botones de Sonvane</h1>
+<p class="tenue" style="margin:6px 0 22px">APP-14 paso 4 (ENC-157). Todo sale de app/static/estilo.css. Hover, pulsado y foco se fuerzan en la captura con las herramientas del navegador.</p>
+
+<div class="panel">
+  <h2 class="rotulo">Jerarquía y estados</h2><div class="sep"></div>
+  <div class="estados">
+    <span></span><small>Normal</small><small>Hover</small><small>Pulsado</small><small>Foco (teclado)</small><small>Cargando</small><small>Desactivado</small>
+    <small>Principal</small>
+    <button class="primario">Masterizar</button><button class="primario" data-f="hover">Masterizar</button><button class="primario" data-f="active">Masterizar</button><button class="primario" data-f="focus-visible">Masterizar</button><button class="primario cargando" disabled>Empezando…</button><button class="primario" disabled>Masterizar</button>
+    <small>Secundario</small>
+    <button>Abrir carpeta</button><button data-f="hover">Abrir carpeta</button><button data-f="active">Abrir carpeta</button><button data-f="focus-visible">Abrir carpeta</button><button class="cargando" disabled>Buscando…</button><button disabled>Abrir carpeta</button>
+    <small>Fantasma</small>
+    <button class="fantasma">Cancelar</button><button class="fantasma" data-f="hover">Cancelar</button><button class="fantasma" data-f="active">Cancelar</button><button class="fantasma" data-f="focus-visible">Cancelar</button><button class="fantasma cargando" disabled>Cargando…</button><button class="fantasma" disabled>Cancelar</button>
+    <small>Peligro</small>
+    <button class="peligro">Borrar idea</button><button class="peligro" data-f="hover">Borrar idea</button><button class="peligro" data-f="active">Borrar idea</button><button class="peligro" data-f="focus-visible">Borrar idea</button><button class="peligro cargando" disabled>Borrando…</button><button class="peligro" disabled>Borrar idea</button>
+  </div>
+</div>
+
+<div class="panel">
+  <h2 class="rotulo">Tamaños e icono</h2><div class="sep"></div>
+  <div class="tamanos">
+    <button class="primario peq">Pequeño</button><button class="primario">Normal</button><button class="primario grande">Grande</button>
+    <button><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Nuevo tema</button>
+    <button class="primario"><svg viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg>Enviar</button>
+    <div class="segmentos"><button class="activa">Tablero</button><button>Calendario</button></div>
+    <span class="etiqueta mix">Máster</span><span class="etiqueta diag">Revisión de mezcla</span><span class="etiqueta pistas">Mezcla por pistas</span>
+  </div>
+</div>
+
+<div class="panel">
+  <h2 class="rotulo">Icono de la app (los mismos archivos que usan Windows y Mac)</h2><div class="sep"></div>
+  <div class="iconos">
+    <figure><img src="icono-16px.png" width="16" height="16" alt=""><span>16 px</span></figure>
+    <figure><img src="icono-32px.png" width="32" height="32" alt=""><span>32 px</span></figure>
+    <figure><img src="icono-256px.png" width="256" height="256" alt=""><span>256 px</span></figure>
+    <figure><img src="icono-16px.png" width="64" height="64" alt=""><span>16 px ampliado ×4</span></figure>
+    <figure><img src="icono-32px.png" width="128" height="128" alt=""><span>32 px ampliado ×4</span></figure>
+    <figure class="claro"><img src="icono-32px.png" width="32" height="32" alt=""><span style="color:var(--sobre-acento)">sobre fondo claro</span></figure>
+  </div>
+</div>
+</body>
+</html>

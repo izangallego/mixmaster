@@ -24,7 +24,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-REPO = "izangallego/mixmaster"
+import marca
+
+REPO = marca.REPO  # ID interno: no cambia al renombrar la app
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 CONGELADA = getattr(sys, "frozen", False)
 RAIZ_REPO = Path(__file__).resolve().parent.parent
@@ -92,7 +94,7 @@ def comprobar(version_actual: str, forzar=False):
             datos.update(version=v, notas="\n".join(f"- {l.split(' ', 1)[-1]}" for l in pendientes[:15]),
                          disponible=bool(pendientes))
         else:
-            datos["error"] = "Esta copia de MixMaster no se puede actualizar sola."
+            datos["error"] = f"Esta copia de {marca.NOMBRE} no se puede actualizar sola."
     except urllib.error.HTTPError as e:
         datos["error"] = "Aún no hay versiones publicadas." if e.code == 404 else f"No se pudo comprobar: {e}"
     except Exception as e:
@@ -189,9 +191,9 @@ def empezar(version_actual: str):
                 carpeta = Path(tempfile.mkdtemp(prefix="mixmaster-"))
                 destino = carpeta / datos["url"].rsplit("/", 1)[-1]
                 _descargar(datos["url"], destino, datos.get("tamano"))
-                ESTADO.update(fase="instalando", mensaje="Instalando… MixMaster se cerrará y volverá a abrirse.")
+                ESTADO.update(fase="instalando", mensaje=f"Instalando… {marca.NOMBRE} se cerrará y volverá a abrirse.")
                 (_instalar_windows if sys.platform == "win32" else _instalar_mac)(destino)
-            ESTADO.update(fase="reiniciando", mensaje="Reiniciando MixMaster…")
+            ESTADO.update(fase="reiniciando", mensaje=f"Reiniciando {marca.NOMBRE}…")
             _salir()
         except Exception as e:
             ESTADO.update(fase="error", mensaje=str(e))
