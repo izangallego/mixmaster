@@ -1089,6 +1089,10 @@ def sistema_operativo() -> str:
             return f"Windows {nombre} (build {v.build})"
         if sys.platform == "darwin":
             chip = "Apple Silicon" if platform.machine() == "arm64" else "Intel"
+            if chip == "Intel":  # versión Intel con Rosetta en un Mac Apple Silicon
+                r = subprocess.run(["sysctl", "-n", "sysctl.proc_translated"], capture_output=True, text=True, timeout=3)
+                if r.stdout.strip() == "1":
+                    chip = "Apple Silicon, con Rosetta"
             return f"macOS {platform.mac_ver()[0] or '?'} ({chip})"
         return f"{platform.system()} {platform.release()}"[:120]
     except Exception:
@@ -1117,9 +1121,14 @@ def registro_errores() -> str:
     except Exception:
         pass
     texto = "\n\n".join(partes)
-    casa = str(Path.home())
-    if len(casa) > 3:
-        texto = texto.replace(casa, "~")
+    # quitar la carpeta personal y el nombre de usuario (con / o \\, en cualquier unidad y sin mirar mayúsculas)
+    casa = Path.home()
+    if len(str(casa)) > 3:
+        texto = texto.replace(str(casa), "~")
+    if len(casa.name) >= 3:
+        sep = r"[\\/]+"
+        texto = re.sub(r"(?:[A-Za-z]:)?" + sep + r"(?:Users|home)" + sep + re.escape(casa.name), "~", texto, flags=re.I)
+        texto = re.sub(r"\b" + re.escape(casa.name) + r"\b", "<usuario>", texto, flags=re.I)
     return texto[-BUZON_MAX_REGISTRO:]
 
 
@@ -1222,7 +1231,7 @@ async def enviar_buzon(request: Request):
         await asyncio.to_thread(nube().enviar_buzon, campos, (nombre_img, captura, tipo_img) if captura else None)
     except (modulo.ErrorNube, OSError) as ex:  # OSError: p. ej. el servidor tarda más de 25 s en contestar
         codigo = getattr(ex, "codigo", 0)
-        if 400 <= codigo < 500:
+        if codigo in (400, 422, 429):
             # el servidor no lo acepta (campo mal o demasiados envíos): no sirve guardarlo para luego
             raise HTTPException(429 if codigo == 429 else 400, str(ex))
         guardar_borrador({"tipo": tipo, "mensaje": mensaje, "contacto": contacto, "registro": con_registro}, captura)

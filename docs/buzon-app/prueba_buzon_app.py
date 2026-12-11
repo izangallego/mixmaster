@@ -73,6 +73,8 @@ class Manejador(http.server.BaseHTTPRequestHandler):
             return self.responder(400, {"message": "Failed to create record.", "data": {"mensaje": {"message": "Must be at least 10 character(s)."}}})
         if PB.modo == "429":
             return self.responder(429, {"message": "Has mandado muchos envíos seguidos. Prueba dentro de un rato."})
+        if PB.modo == "404":
+            return self.responder(404, {"message": "The requested resource wasn't found."})
         if PB.modo == "500":
             return self.responder(500, {"message": "Algo ha fallado."})
         time.sleep(PB.lento)
@@ -136,7 +138,8 @@ def main():
     os.makedirs(musica)
     casa = os.path.expanduser("~")
     with open(os.path.join(app_dir, "error.log"), "w", encoding="utf-8") as f:
-        f.write(f'Traceback: File "{casa}/MixMaster/app/escritorio.py", line 1\nRuntimeError: prueba\n')
+        f.write(f'Traceback: File "{casa}/MixMaster/app/escritorio.py", line 1\nRuntimeError: prueba\n'
+                'File "C:\\\\Users\\\\' + os.path.basename(casa).upper() + '\\\\Music\\\\x.wav"\n')
     puerto = libre()
     env = dict(os.environ, MIXMASTER_NUBE=f"http://127.0.0.1:{pb_puerto}", MIXMASTER_SIN_NUBE="1",
                MIXMASTER_RAIZ=musica, MIXMASTER_PUERTO=str(puerto))
@@ -159,6 +162,7 @@ def main():
         comprobar("responde con versión y sistema", c == 200 and d.get("version") and d.get("sistema"), d)
         comprobar("registro con el error al arrancar", "RuntimeError: prueba" in d.get("registro", ""), d.get("registro"))
         comprobar("registro sin la carpeta personal (se cambia por ~)", casa not in d.get("registro", "") and "~/MixMaster" in d.get("registro", ""), d.get("registro"))
+        comprobar("registro sin rutas de Windows con el usuario (con \\\\ y en mayúsculas)", os.path.basename(casa).upper() not in d.get("registro", "") and "~" in d.get("registro", "").split("Music")[0][-6:], d.get("registro"))
         comprobar("sin cuenta: sin email y sin borrador", d.get("email") == "" and d.get("con_cuenta") is False and d.get("borrador") is None, d)
 
         print("Envío sin cuenta, con captura, registro y contacto")
@@ -230,6 +234,12 @@ def main():
         comprobar("borrador con lo escrito", b.get("mensaje") == "Esto no se tiene que perder" and b.get("tipo") == "Error" and b.get("contacto") == "a@b.es" and b.get("registro") is True and b.get("con_captura") is True, b)
         with urllib.request.urlopen(base + "/api/buzon/borrador/captura") as r:
             comprobar("captura del borrador se puede ver", r.read() == PNG and r.headers["Content-Type"] == "image/png")
+
+        print("Buzón aún no montado en el servidor (404) → borrador")
+        PB.modo = "404"
+        c, d = pedir(base + "/api/buzon", "POST", {"tipo": "Error", "mensaje": "Servidor sin buzón todavía"})
+        comprobar("→ 502 en español con aviso de guardado", c == 502 and "guardado" in d.get("error", ""), (c, d))
+        comprobar("borrador del 404", ((pedir(base + "/api/buzon")[1].get("borrador")) or {}).get("mensaje") == "Servidor sin buzón todavía")
 
         print("Servidor que tarda más de 25 s → borrador (tarda medio minuto)")
         PB.modo, PB.lento = "ok", 27

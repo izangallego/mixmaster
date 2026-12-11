@@ -4,7 +4,7 @@
 "use strict";
 
 (() => {
-  const MIN = 10, MAX = 3000, MAX_CAPTURA = 3 * 1024 * 1024, ANCHO_MAX = 1920;
+  const MIN = 10, MAX = 3000, MAX_CAPTURA = 3 * 1024 * 1024, ANCHO_MAX = 1920, ALTO_MAX = 8000;
   const TIPOS_IMAGEN = ["image/png", "image/jpeg", "image/webp"];
   const q = s => document.querySelector(s);
   const escapar = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -139,7 +139,7 @@
     const url = URL.createObjectURL(archivo);
     try {
       const img = await new Promise((ok, mal) => { const i = new Image(); i.onload = () => ok(i); i.onerror = mal; i.src = url; });
-      const escala = Math.min(1, ANCHO_MAX / img.naturalWidth);
+      const escala = Math.min(1, ANCHO_MAX / img.naturalWidth, ALTO_MAX / img.naturalHeight);  // también capturas muy largas
       const c = document.createElement("canvas");
       c.width = Math.max(1, Math.round(img.naturalWidth * escala));
       c.height = Math.max(1, Math.round(img.naturalHeight * escala));
@@ -269,7 +269,7 @@
     boton.disabled = true; boton.classList.add("cargando"); boton.textContent = "Enviando…";
     mensaje("Enviando… puede tardar unos segundos.", "info");
     const corte = new AbortController();
-    const reloj = setTimeout(() => corte.abort(), 40000);
+    const reloj = setTimeout(() => corte.abort(), 120000);  // más que lo que puede tardar el servidor local (2 intentos de 25 s + subida lenta)
     try {
       const r = await fetch("/api/buzon", { method: "POST", body: fd, signal: corte.signal });
       const d = await r.json().catch(() => ({}));

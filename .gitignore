@@ -45,5 +45,6 @@ dist/
 
 # Cuenta y nube (tokens y estado local)
 app/nube.json
+app/buzon_borrador.*
 app/nube_copias/
 servidor-cuentas/pb_data/
