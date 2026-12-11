@@ -8,6 +8,7 @@ loudness y paquete para Claude. El audio nunca sale del PC.
 Arranque:  python app/servidor.py   (o doble clic en iniciar.bat)
 """
 
+import asyncio
 import io
 import urllib.error
 import json
@@ -1063,6 +1064,184 @@ def vuelta_drive(code: str = "", state: str = "", error: str = ""):
         return HTMLResponse(PAGINA_VUELTA.format(titulo="No se ha vinculado", texto=html_escape(str(ex))), status_code=400)
     nube().sincronizar_en_segundo_plano()
     return HTMLResponse(PAGINA_VUELTA.format(titulo="Google Drive vinculado ✔", texto="Ya puedes cerrar esta pestaña y volver a MixMaster."))
+
+
+# ---------------------------------------------------------------- buzón de sugerencias y errores
+# La app manda el envío al servidor de cuentas (colección «buzon», ver servidor-cuentas/BUZON.md),
+# que lo apunta en Notion. Aquí solo se añade la versión y el sistema, y el registro si el usuario lo pide.
+# Si no hay conexión, lo escrito se guarda como borrador en este PC para no perderlo.
+
+BUZON_TIPOS = ("Error", "Sugerencia", "Otro")
+BUZON_MAX_CAPTURA = 3 * 1024 * 1024
+BUZON_MAX_REGISTRO = 20000
+BUZON_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+BORRADOR = DATOS / "buzon_borrador.json"
+BORRADOR_CAPTURA = DATOS / "buzon_borrador.img"
+
+
+def sistema_operativo() -> str:
+    """Texto corto del sistema, p. ej. «Windows 11» o «macOS 14.5 (Apple Silicon)»."""
+    import platform
+    try:
+        if sys.platform == "win32":
+            v = sys.getwindowsversion()
+            nombre = "11" if v.major == 10 and v.build >= 22000 else platform.release()
+            return f"Windows {nombre} (build {v.build})"
+        if sys.platform == "darwin":
+            chip = "Apple Silicon" if platform.machine() == "arm64" else "Intel"
+            if chip == "Intel":  # versión Intel con Rosetta en un Mac Apple Silicon
+                try:
+                    r = subprocess.run(["sysctl", "-n", "sysctl.proc_translated"], capture_output=True, text=True, timeout=3)
+                    if r.stdout.strip() == "1":
+                        chip = "Apple Silicon, con Rosetta"
+                except Exception:
+                    pass
+            return f"macOS {platform.mac_ver()[0] or '?'} ({chip})"
+        return f"{platform.system()} {platform.release()}"[:120]
+    except Exception:
+        return sys.platform
+
+
+def registro_errores() -> str:
+    """Lo que se envía si el usuario marca «Adjuntar el registro de errores»: el último error al
+    arrancar, los últimos trabajos que fallaron y los errores de la copia en la nube. Sin la ruta
+    de la carpeta personal (se cambia por ~) y como mucho los últimos 20.000 caracteres."""
+    partes = []
+    error_log = DATOS / "error.log"
+    if error_log.is_file():
+        try:
+            partes.append("== Error al arrancar ==\n" + error_log.read_text(encoding="utf-8", errors="replace")[-4000:])
+        except OSError:
+            pass
+    fallidos = sorted((t for t in TRABAJOS.values() if t["estado"] == "error"), key=lambda t: t["inicio"])[-3:]
+    for t in fallidos:
+        partes.append(f"== Trabajo con error: {t['tipo']} · {t['tema']} ==\n" + "\n".join(t["log"][-40:]))
+    try:
+        import nube as modulo
+        errores_nube = modulo.progreso.get("errores") or []
+        if errores_nube:
+            partes.append("== Errores de la copia en la nube ==\n" + "\n".join(map(str, errores_nube[-20:])))
+    except Exception:
+        pass
+    texto = "\n\n".join(partes)
+    # quitar la carpeta personal y el nombre de usuario (con / o \\, en cualquier unidad y sin mirar mayúsculas)
+    casa = Path.home()
+    if len(str(casa)) > 3:
+        texto = texto.replace(str(casa), "~")
+    if len(casa.name) >= 3:
+        sep = r"[\\/]+"
+        texto = re.sub(r"(?:[A-Za-z]:)?" + sep + r"(?:Users|home)" + sep + re.escape(casa.name), "~", texto, flags=re.I)
+        texto = re.sub(r"\b" + re.escape(casa.name) + r"\b", "<usuario>", texto, flags=re.I)
+    return texto[-BUZON_MAX_REGISTRO:]
+
+
+def _tipo_imagen(datos: bytes):
+    if datos.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png", "captura.png"
+    if datos.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg", "captura.jpg"
+    if datos[:4] == b"RIFF" and datos[8:12] == b"WEBP":
+        return "image/webp", "captura.webp"
+    return None, None
+
+
+def leer_borrador():
+    if not BORRADOR.is_file():
+        return None
+    try:
+        b = json.loads(BORRADOR.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    b["con_captura"] = BORRADOR_CAPTURA.is_file()
+    return b
+
+
+def guardar_borrador(campos: dict, captura: bytes | None):
+    BORRADOR.write_text(json.dumps({**campos, "guardado": time.time()}, ensure_ascii=False), encoding="utf-8")
+    if captura:
+        BORRADOR_CAPTURA.write_bytes(captura)
+    else:
+        BORRADOR_CAPTURA.unlink(missing_ok=True)
+
+
+def borrar_borrador():
+    BORRADOR.unlink(missing_ok=True)
+    BORRADOR_CAPTURA.unlink(missing_ok=True)
+
+
+@app.get("/api/buzon")
+def ver_buzon():
+    """Lo que necesita la ventana: qué se envía además del texto, la cuenta y el borrador si lo hay."""
+    e = nube().leer()
+    return {
+        "version": VERSION,
+        "sistema": sistema_operativo(),
+        "registro": registro_errores(),
+        "email": (e.get("usuario") or {}).get("email", "") if e.get("token") else "",
+        "con_cuenta": bool(e.get("token")),
+        "borrador": leer_borrador(),
+    }
+
+
+@app.get("/api/buzon/borrador/captura")
+def captura_borrador():
+    if not BORRADOR_CAPTURA.is_file():
+        raise HTTPException(404, "No hay captura guardada")
+    tipo, _ = _tipo_imagen(BORRADOR_CAPTURA.read_bytes()[:16])
+    return FileResponse(BORRADOR_CAPTURA, media_type=tipo or "application/octet-stream")
+
+
+@app.delete("/api/buzon/borrador")
+def quitar_borrador():
+    borrar_borrador()
+    return {"ok": True}
+
+
+@app.post("/api/buzon")
+async def enviar_buzon(request: Request):
+    import nube as modulo
+    form = await request.form()
+    tipo = str(form.get("tipo") or "")
+    mensaje = str(form.get("mensaje") or "").strip()
+    contacto = str(form.get("contacto") or "").strip()
+    con_registro = str(form.get("registro") or "") in ("1", "true", "si", "on")
+    if tipo not in BUZON_TIPOS:
+        raise HTTPException(400, "Elige si es un error, una sugerencia u otra cosa.")
+    if not 10 <= len(mensaje) <= 3000:
+        raise HTTPException(400, "El texto tiene que tener entre 10 y 3.000 caracteres.")
+    if contacto and not BUZON_EMAIL.match(contacto):
+        raise HTTPException(400, "Ese email no parece válido.")
+    captura = None
+    archivo = form.get("captura")
+    if archivo is not None and hasattr(archivo, "read"):
+        captura = await archivo.read()
+        if not captura:
+            captura = None
+    elif str(form.get("usar_borrador") or "") == "1" and BORRADOR_CAPTURA.is_file():
+        captura = BORRADOR_CAPTURA.read_bytes()
+    if captura is not None:
+        if len(captura) > BUZON_MAX_CAPTURA:
+            raise HTTPException(400, "La captura pesa más de 3 MB.")
+        if not _tipo_imagen(captura)[0]:
+            raise HTTPException(400, "La captura tiene que ser una imagen PNG, JPG o WEBP.")
+    campos = {"tipo": tipo, "mensaje": mensaje, "version": VERSION, "sistema": sistema_operativo()}
+    if con_registro:
+        campos["registro"] = registro_errores()
+    if contacto:
+        campos["contacto"] = contacto
+    try:
+        tipo_img, nombre_img = _tipo_imagen(captura) if captura else (None, None)
+        await asyncio.to_thread(nube().enviar_buzon, campos, (nombre_img, captura, tipo_img) if captura else None)
+    except (modulo.ErrorNube, OSError) as ex:  # OSError: p. ej. el servidor tarda más de 25 s en contestar
+        codigo = getattr(ex, "codigo", 0)
+        if codigo in (400, 422, 429):
+            # el servidor no lo acepta (campo mal o demasiados envíos): no sirve guardarlo para luego
+            raise HTTPException(429 if codigo == 429 else 400, str(ex))
+        guardar_borrador({"tipo": tipo, "mensaje": mensaje, "contacto": contacto, "registro": con_registro}, captura)
+        raise HTTPException(502, "No se ha podido enviar (sin conexión o el servidor no responde). "
+                                 "Lo hemos guardado en este ordenador: inténtalo más tarde.")
+    borrar_borrador()
+    return {"ok": True}
 
 
 @app.exception_handler(HTTPException)
