@@ -523,6 +523,26 @@ class Nube:
         threading.Thread(target=run, daemon=True).start()
 
 
+    # ---------------------------------------------------------------- buzón de sugerencias y errores
+
+    def enviar_buzon(self, campos: dict, captura=None):
+        """Manda un envío a la colección «buzon» del servidor (ver servidor-cuentas/BUZON.md).
+        captura = (nombre, bytes, tipo) o None. Va con la sesión si la hay, pero no hace falta cuenta.
+        El servidor lo apunta en Notion dentro de la misma petición: se esperan hasta 25 s."""
+        cuerpo, tipo = _multipart(campos, ("captura", captura) if captura else None)
+        cab = {"Content-Type": tipo}
+        token = self.leer().get("token")
+        if token:
+            try:
+                return self._http("POST", SERVIDOR + "/api/collections/buzon/records", datos=cuerpo,
+                                  cabeceras={**cab, "Authorization": token}, timeout=25)
+            except ErrorNube as ex:
+                if ex.codigo not in (401, 403):
+                    raise
+                # sesión caducada: se manda igual, sin cuenta
+        return self._http("POST", SERVIDOR + "/api/collections/buzon/records", datos=cuerpo, cabeceras=cab, timeout=25)
+
+
 class ErrorNube(Exception):
     def __init__(self, codigo, datos):
         self.codigo = codigo
@@ -539,6 +559,11 @@ class ErrorNube(Exception):
                 "email": "Ese email no es válido o ya tiene cuenta.",
                 "password": "La contraseña debe tener al menos 8 caracteres.",
                 "passwordConfirm": "Las contraseñas no coinciden.",
+                # buzón de sugerencias y errores
+                "mensaje": "El texto tiene que tener entre 10 y 3.000 caracteres.",
+                "tipo": "Elige si es un error, una sugerencia u otra cosa.",
+                "contacto": "Ese email no parece válido.",
+                "captura": "La captura tiene que ser PNG, JPG o WEBP de 3 MB como mucho.",
             }.get(k)
             return traducido or f"{k}: {texto}"
         m = d.get("message") or d.get("error_description") or d.get("error") or "Error"
@@ -568,10 +593,14 @@ def _multipart(campos: dict, archivo=None):
     for k, v in campos.items():
         partes.append(f'--{limite}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
     if archivo:
+        # (campo, Path) o (campo, (nombre, bytes, tipo))
         nombre, p = archivo
-        fn = urllib.parse.quote(p.name)
-        tipo = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
+        if isinstance(p, tuple):
+            fn, contenido, tipo = urllib.parse.quote(p[0]), p[1], p[2]
+        else:
+            fn, contenido = urllib.parse.quote(p.name), p.read_bytes()
+            tipo = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
         partes.append(f'--{limite}\r\nContent-Disposition: form-data; name="{nombre}"; filename="{fn}"\r\n'
-                      f"Content-Type: {tipo}\r\n\r\n".encode() + p.read_bytes() + b"\r\n")
+                      f"Content-Type: {tipo}\r\n\r\n".encode() + contenido + b"\r\n")
     partes.append(f"--{limite}--\r\n".encode())
     return b"".join(partes), f"multipart/form-data; boundary={limite}"
