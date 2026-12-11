@@ -57,9 +57,10 @@ function accion(boton, fn, textoCargando) {
       if (boton.isConnected) {
         boton.classList.remove("cargando"); boton.removeAttribute("aria-disabled"); boton.removeAttribute("aria-busy"); boton.innerHTML = antes;
         if (teniaFoco) boton.focus();
-      } else if (teniaFoco && boton.id) {
-        // la pantalla se ha vuelto a pintar: el foco va al mismo botón de la pantalla nueva
-        document.getElementById(boton.id)?.focus();
+      } else if (teniaFoco) {
+        // la pantalla se ha vuelto a pintar: el foco va al mismo botón de la pantalla nueva (por id o por sus data-*)
+        const sel = boton.id ? `#${CSS.escape(boton.id)}` : Object.keys(boton.dataset).map(k => `[data-${k.replace(/[A-Z]/g, m => "-" + m.toLowerCase())}="${CSS.escape(boton.dataset[k])}"]`).join("");
+        if (sel) document.querySelector(sel)?.focus();
       }
     }
   };
@@ -94,7 +95,11 @@ const cargando = () => `<div class="esqueleto" aria-busy="true" aria-label="Carg
 // Estado error: aviso rojo con «Reintentar».
 const errorPantalla = (texto, titulo = "Algo ha fallado") => `<div class="error-pantalla"><div class="caja-aviso error" role="alert">
   <div><b>${titulo}</b><span>${esc(texto)}</span></div><div class="acciones"><button class="reintentar">Reintentar</button></div></div></div>`;
-document.addEventListener("click", e => { if (e.target.closest(".reintentar")) router(); });
+document.addEventListener("click", e => {
+  if (!e.target.closest(".reintentar")) return;
+  const conTeclado = e.detail === 0;
+  router().then(() => { if (conTeclado) ($(".reintentar") || $("#vista h1, #vista h2"))?.focus({ preventScroll: true }); });
+});
 
 // Lo que no es un botón pero se pulsa (role="button") también va con Intro y espacio.
 document.addEventListener("keydown", e => {
@@ -563,7 +568,10 @@ function pGuia(c, t) {
         <span class="txt"><b>${p.titulo}</b><small>${esc(p.resumen)}</small></span>
       </button>`).join("")}</div>
     <div id="paso"></div>`;
-  c.querySelectorAll(".paso").forEach(b => (b.onclick = () => { c.dataset.paso = b.dataset.paso; pGuia(c, t); }));
+  c.querySelectorAll(".paso").forEach(b => (b.onclick = e => {
+    c.dataset.paso = b.dataset.paso; pGuia(c, t);
+    if (e.detail === 0) c.querySelector(`.paso[data-paso="${b.dataset.paso}"]`)?.focus();
+  }));
   const caja = $("#paso", c);
   const siguiente = () => {
     const i = ps.indexOf(sel);
@@ -1039,6 +1047,7 @@ function togglePlay() {
 }
 document.addEventListener("keydown", e => {
   if (!$("#ab-pos") || e.target.matches("input[type=text], input:not([type]), textarea, select")) return;
+  if (e.code === "Space" && e.target.matches("button, a, [role=button], input[type=checkbox], input[type=range]")) return;
   if (e.code === "Space") { e.preventDefault(); togglePlay(); }
   if (/^Digit[1-4]$/.test(e.code)) elegirAB(+e.code.slice(5) - 1);
 });

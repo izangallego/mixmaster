@@ -22,12 +22,12 @@ Va encima del paso 1 (PR #9, colores y letras). Usa el hover #3563E8 del paso 1.
 
 ## Comprobaciones
 
-- `pruebas.js` (Playwright, contra la app arrancada en el puerto 8765): 16 pruebas, todas bien:
+- `pruebas.js` (Playwright, contra la app arrancada en el puerto 8765): 18 pruebas, todas bien:
   - «Mis cuentas» con YouTube lento no se queda en gris y su error sale con «Reintentar».
   - La zona de soltar audio y la portada se pueden usar con el teclado.
   - Las pestañas de un tema muestran que cargan y, si fallan, el error con «Reintentar», que vuelve a cargarlas.
   - Una pantalla vieja y lenta ya no pinta encima de la nueva (ni borra lo que se está escribiendo).
-  - Los botones que cargan no pierden el foco del teclado.
+  - Los botones que cargan, los pasos y «Reintentar» no pierden el foco del teclado.
   - Al volver a pintar un tema (tras guardar, cambiar tipo…) no salen barras grises ni salta arriba.
   - Crear tema sin nombre o idea sin título marca el campo en rojo con su mensaje.
   - Al cambiar el tipo de un archivo con el teclado, el foco se queda en la etiqueta.

@@ -72,5 +72,13 @@ const espera = ms => new Promise(r => setTimeout(r, ms));
   await p.goto(BASE + '#/catalogo'); await espera(500);
   await p.click('#nueva-idea'); await p.click('#ni-crear'); await espera(200);
   ok('idea sin título: campo en rojo', await p.locator('#ni-titulo[aria-invalid=true]').count() === 1);
+  // 10. foco al elegir un paso con el teclado y al reintentar
+  await p.goto(BASE + '#/tema/Mix/Noche%20en%20vela'); await espera(500);
+  await p.click('.pestanas button[data-p=guia]'); await espera(400);
+  await p.focus('.paso[data-paso=referencia]'); await p.keyboard.press('Enter'); await espera(300);
+  ok('paso: el foco sigue en el paso', await p.evaluate(() => document.activeElement.dataset.paso === 'referencia'));
+  await p.goto(BASE + '#/tema/Mix/No%20existe'); await espera(600);
+  await p.focus('.reintentar'); await p.keyboard.press('Enter'); await espera(600);
+  ok('reintentar: el foco no se pierde', await p.evaluate(() => document.activeElement !== document.body));
   console.log('Errores JS:', JSON.stringify(errs)); await b.close();
 })();
