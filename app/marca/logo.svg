@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Logo de la app (símbolo). El nombre visible va aparte, en app/marca.py. -->
+  <!-- Al cambiarlo: python empaquetar/iconos.py (rehace app/mixmaster.ico y .icns). -->
+  <defs>
+    <linearGradient id="degradado" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#3D6BF0"/>
+      <stop offset="1" stop-color="#8B5CF6"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#degradado)"/>
+  <g stroke="#FFFFFF" stroke-width="6" stroke-linecap="round">
+    <line x1="14" y1="44" x2="14" y2="32"/>
+    <line x1="23" y1="44" x2="23" y2="24"/>
+    <line x1="32" y1="44" x2="32" y2="16"/>
+    <line x1="41" y1="44" x2="41" y2="27"/>
+    <line x1="50" y1="44" x2="50" y2="35"/>
+  </g>
+</svg>

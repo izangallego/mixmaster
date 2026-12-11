@@ -1,5 +1,5 @@
 """
-MixMaster — app local de mezcla y máster.
+Servidor local de la app de mezcla y máster (nombre visible en marca.py).
 
 Servidor en 127.0.0.1 que reúne los flujos del repo: temas, análisis con
 analiza_mezcla.py, máster con compara_matchering.py, comparación a la misma
@@ -29,6 +29,8 @@ from html import escape as html_escape
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+import marca  # nombre visible y logo en un solo sitio
+
 VERSION = "0.8.0"
 # CONGELADA = empaquetada con PyInstaller (instalador para otros PCs, sin Python ni repo)
 CONGELADA = getattr(sys, "frozen", False)
@@ -37,12 +39,12 @@ if CONGELADA:
     APP_DIR = BASE / "app"
     SCRIPTS = BASE / "scripts"
     if sys.platform == "darwin":
-        DATOS = Path.home() / "Library" / "Application Support" / "MixMaster"
+        DATOS = Path.home() / "Library" / "Application Support" / marca.CARPETA
     else:
-        DATOS = Path(os.environ.get("APPDATA") or Path.home()) / "MixMaster"
+        DATOS = Path(os.environ.get("APPDATA") or Path.home()) / marca.CARPETA
     DATOS.mkdir(parents=True, exist_ok=True)
     CONFIG = DATOS / "config.json"
-    RAIZ_POR_DEFECTO = str(Path.home() / "Documents" / "MixMaster")
+    RAIZ_POR_DEFECTO = str(Path.home() / "Documents" / marca.CARPETA)
     PY = [sys.executable]  # el propio .exe ejecuta los scripts (ver escritorio.py)
 else:
     APP_DIR = Path(__file__).resolve().parent
@@ -250,7 +252,7 @@ def lanzar(tipo: str, tema: str, cmd: list, al_terminar=None, env_extra=None):
 
 # ---------------------------------------------------------------- API
 
-app = FastAPI(title="MixMaster", version=VERSION)
+app = FastAPI(title=marca.NOMBRE, version=VERSION)
 
 
 @app.get("/api/estado")
@@ -265,6 +267,9 @@ def estado():
             deps[mod] = False
     return {
         "version": VERSION,
+        "nombre": marca.NOMBRE,
+        "eslogan": marca.ESLOGAN,
+        "carpeta_drive": marca.CARPETA,
         "raiz": str(r),
         "existe": r.is_dir(),
         "carpetas": {c: (r / c).is_dir() for c in (*TIPOS, "Referencias")},
@@ -638,7 +643,7 @@ def enlace(e: Enlace):
 
 PARA_CLAUDE = """# Paquete de diagnóstico — {tema}
 
-Generado por MixMaster el {fecha}. Flujo: DIAGNOSTICO.md (fases 3 y 4).
+Generado por {app} el {fecha}. Flujo: DIAGNOSTICO.md (fases 3 y 4).
 
 Claude: lee RESUMEN_COMPLETO.txt y las gráficas, cruza con las notas del
 productor (su oído manda) y devuelve: diagnóstico en 2-4 frases, máximo 5 ajustes
@@ -676,7 +681,7 @@ def paquete(tipo: str, nombre: str, analisis: str | None = None):
             z.write(ms[-1] / "COMPARACION.md", f"{ms[-1].name}/COMPARACION.md")
             contenido.append(f"- {ms[-1].name}/COMPARACION.md")
         z.writestr("PARA_CLAUDE.md", PARA_CLAUDE.format(
-            tema=nombre, fecha=datetime.now().strftime("%d/%m/%Y %H:%M"),
+            tema=nombre, app=marca.NOMBRE, fecha=datetime.now().strftime("%d/%m/%Y %H:%M"),
             contenido="\n".join(contenido)))
     buf.seek(0)
     archivo_zip = f"{nombre}_{carpeta.name}_para_claude.zip"
@@ -1047,9 +1052,9 @@ def desvincular_drive():
     return nube().cuenta()
 
 
-PAGINA_VUELTA = """<!doctype html><meta charset="utf-8"><title>MixMaster</title>
+PAGINA_VUELTA = """<!doctype html><meta charset="utf-8"><title>{app}</title>
 <body style="font-family:system-ui;background:#111;color:#eee;display:grid;place-items:center;height:100vh;margin:0">
-<div style="text-align:center"><h1>{titulo}</h1><p>{texto}</p></div>"""
+<div style="text-align:center"><h1>{titulo}</h1><p>{texto}</p></div>""".replace("{app}", html_escape(marca.NOMBRE))
 
 
 @app.get("/api/nube/drive/vuelta")
@@ -1062,12 +1067,25 @@ def vuelta_drive(code: str = "", state: str = "", error: str = ""):
     except modulo.ErrorNube as ex:
         return HTMLResponse(PAGINA_VUELTA.format(titulo="No se ha vinculado", texto=html_escape(str(ex))), status_code=400)
     nube().sincronizar_en_segundo_plano()
-    return HTMLResponse(PAGINA_VUELTA.format(titulo="Google Drive vinculado ✔", texto="Ya puedes cerrar esta pestaña y volver a MixMaster."))
+    return HTMLResponse(PAGINA_VUELTA.format(titulo="Google Drive vinculado ✔", texto=f"Ya puedes cerrar esta pestaña y volver a {html_escape(marca.NOMBRE)}."))
 
 
 @app.exception_handler(HTTPException)
 def error_http(_, exc: HTTPException):
     return JSONResponse({"error": exc.detail}, status_code=exc.status_code)
+
+
+@app.get("/")
+@app.get("/index.html")
+def portada():
+    """La interfaz con el nombre visible ya puesto (sin destello del nombre viejo)."""
+    html = (APP_DIR / "static" / "index.html").read_text(encoding="utf-8")
+    return HTMLResponse(html.replace("{{NOMBRE}}", html_escape(marca.NOMBRE)), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/marca/logo.svg")
+def logo():
+    return FileResponse(str(APP_DIR / "marca" / "logo.svg"), media_type="image/svg+xml")
 
 
 app.mount("/", StaticFiles(directory=str(APP_DIR / "static"), html=True), name="static")
@@ -1076,7 +1094,7 @@ app.mount("/", StaticFiles(directory=str(APP_DIR / "static"), html=True), name="
 if __name__ == "__main__":
     import uvicorn
     url = f"http://127.0.0.1:{PUERTO}"
-    print(f"MixMaster {VERSION} en {url}  (Ctrl+C para cerrar)")
+    print(f"{marca.NOMBRE} {VERSION} en {url}  (Ctrl+C para cerrar)")
     print(f"Carpeta de música: {raiz()}")
     if "--sin-navegador" not in sys.argv:
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()

@@ -73,16 +73,9 @@ h3 { font-size: 14px; }
   position: sticky; top: 0; height: 100vh;
 }
 .marca { display: flex; align-items: center; gap: 10px; font-size: 19px; text-decoration: none; padding: 4px 8px; }
-.marca b { color: var(--acento-claro); font-weight: 700; background: var(--degradado-h); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
-.logo { display: inline-flex; align-items: flex-end; gap: 2px; height: 22px; }
-.logo i { width: 4px; border-radius: 2px; background: var(--degradado); animation: vu 1.6s ease-in-out infinite; }
-.logo i:nth-child(1) { height: 50%; animation-delay: -.2s; }
-.logo i:nth-child(2) { height: 80%; animation-delay: -.5s; }
-.logo i:nth-child(3) { height: 100%; animation-delay: -.9s; }
-.logo i:nth-child(4) { height: 65%; animation-delay: -.3s; }
-.logo i:nth-child(5) { height: 40%; animation-delay: -1.1s; }
-@keyframes vu { 50% { transform: scaleY(.55); } }
-.logo i { transform-origin: bottom; }
+/* nombre y logo: vienen de app/marca.py y app/marca/logo.svg (no escribirlos aquí) */
+.marca .nombre { color: var(--acento-claro); font-weight: 700; background: var(--degradado-h); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.logo { width: 26px; height: 26px; flex: none; display: block; }
 nav { display: flex; flex-direction: column; gap: 2px; }
 nav a { text-decoration: none; padding: 8px 10px; border-radius: 8px; color: var(--tenue); }
 nav a:hover { background: var(--panel2); color: var(--texto); }

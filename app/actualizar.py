@@ -24,7 +24,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-REPO = "izangallego/mixmaster"
+import marca
+
+REPO = marca.REPO  # ID interno: no cambia al renombrar la app
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 CONGELADA = getattr(sys, "frozen", False)
 RAIZ_REPO = Path(__file__).resolve().parent.parent

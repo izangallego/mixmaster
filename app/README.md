@@ -1,4 +1,4 @@
-# MixMaster (app de escritorio)
+# Sonvane (app de escritorio; ID interno «mixmaster»)
 
 App de Windows que reúne los flujos del repo sin usar la terminal. Ventana propia (WebView2, el motor de Edge) sobre un servidor local en `127.0.0.1`. **El audio nunca sale del PC.**
 
@@ -53,4 +53,12 @@ app/servidor.py            API (FastAPI): temas, subir audio, análisis, Matcher
 app/descargar.py           descarga de enlaces (yt-dlp; si falla, se actualiza y reintenta)
 app/static/                interfaz (HTML, CSS, JS sin dependencias)
 app/crear_acceso_directo.ps1
+app/marca.py               nombre visible de la app (y el ID interno, que no se cambia)
+app/marca/logo.svg         logo; empaquetar/iconos.py genera desde él mixmaster.ico y .icns
 ```
+
+## Nombre y logo (un solo sitio)
+
+Para renombrar la app: cambiar `NOMBRE` en `app/marca.py` y el dibujo en `app/marca/logo.svg`, ejecutar `python empaquetar/iconos.py` (necesita `pip install cairosvg pillow`) y publicar versión. Ventana, menú, título, instalador, accesos directos, nombre en el Mac y título de la release cambian solos.
+
+**No cambia al renombrar** (ID interno, para no romper actualizaciones ni datos): AppId del instalador, carpeta de instalación y de datos (`%APPDATA%\MixMaster`, `Application Support/MixMaster`), `MixMaster.exe` / `MixMaster.app`, nombre de los instaladores (`MixMaster-Instalador-*.exe`, `MixMaster-Mac-*.dmg`), repo `izangallego/mixmaster`, identificador de Mac `com.izangallego.mixmaster`, carpeta «MixMaster» del Drive, servidor `mixmaster-api` y variables `MIXMASTER_*`.

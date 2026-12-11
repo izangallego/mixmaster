@@ -1,9 +1,13 @@
-// MixMaster — interfaz (sin dependencias)
+// Interfaz de la app (sin dependencias). Nombre y logo: app/marca.py y app/marca/logo.svg
 "use strict";
 
 const $ = (s, el = document) => el.querySelector(s);
 const vista = $("#vista");
 let ESTADO = null;
+// nombre visible de la app (viene de app/marca.py; el servidor ya lo pone en el menú)
+const APP = () => (ESTADO && ESTADO.nombre) || $(".marca .nombre")?.textContent || "la app";
+// carpeta del Drive de cada usuario: es ID interno y no cambia al renombrar
+const CARPETA_DRIVE = () => (ESTADO && ESTADO.carpeta_drive) || "MixMaster";
 
 // ------------------------------------------------------------ utilidades
 
@@ -1150,7 +1154,7 @@ function vistaAjustes() {
   const gen = router.n;
   const e = ESTADO;
   vigente(gen), vista.innerHTML = `
-    <div class="cabecera"><h1>Ajustes</h1><span class="tenue">MixMaster ${esc(e.version)}</span>
+    <div class="cabecera"><h1>Ajustes</h1><span class="tenue">${esc(APP())} ${esc(e.version)}</span>
       <div class="acciones"><button id="buscar-act">Buscar actualizaciones</button></div></div>
     <div class="panel">
       <h2>Carpeta de música</h2>
@@ -1247,7 +1251,7 @@ async function vistaCatalogo() {
       <div class="acciones"><button class="primario" id="nueva-idea">+ Nueva idea</button></div>
     </div>
     <p class="tenue intro">${modoCatalogo === "tablero"
-      ? "Todos tus temas, de la idea a publicado. Los temas de MixMaster aparecen solos; arrastra una tarjeta a otra columna para cambiar su estado."
+      ? `Todos tus temas, de la idea a publicado. Los temas de ${esc(APP())} aparecen solos; arrastra una tarjeta a otra columna para cambiar su estado.`
       : "Tus próximos lanzamientos con la cuenta atrás y lo que toca hacer en cada uno. Pon fecha a un tema en su ficha para que aparezca aquí."}</p>
     <div class="panel" id="ni" hidden>
       <div class="fila"><input id="ni-titulo" aria-label="Título de la idea" placeholder="Título de la idea o del tema" style="flex:1;min-width:240px">
@@ -1364,7 +1368,7 @@ async function vistaFicha(id) {
     <div class="cabecera">
       <a href="#/catalogo" class="tenue" style="text-decoration:none">← Catálogo</a>
       <div class="acciones">
-        ${f.tema ? `<a class="boton" href="#/tema/${encodeURIComponent(f.tema.tipo)}/${encodeURIComponent(f.tema.nombre)}">Abrir el tema en MixMaster</a>` : ""}
+        ${f.tema ? `<a class="boton" href="#/tema/${encodeURIComponent(f.tema.tipo)}/${encodeURIComponent(f.tema.nombre)}">Abrir el tema en ${esc(APP())}</a>` : ""}
         <button id="quitar" class="peligro">${f.tema ? "Ocultar del catálogo" : "Borrar idea"}</button>
       </div>
     </div>
@@ -1377,7 +1381,7 @@ async function vistaFicha(id) {
           <label>Fecha de salida<input data-k="fecha" type="date" value="${esc(f.fecha || "")}"></label>
           ${f.fecha ? `<span class="cuenta-txt">${diasHasta(dia(f.fecha)) >= 0 ? `Sale ${cuenta(diasHasta(dia(f.fecha)))}` : `Salió ${cuenta(diasHasta(dia(f.fecha)))}`}</span>` : ""}
         </div>
-        ${f.tema && f.sugerido && f.sugerido !== f.estado && ESTADOS_ORDEN(f.sugerido) > ESTADOS_ORDEN(f.estado) ? `<p class="tenue">MixMaster dice que ya está «${NOMBRE_ESTADO[f.sugerido]}». <a href="#" id="aplicar-sug">Cambiar</a></p>` : ""}
+        ${f.tema && f.sugerido && f.sugerido !== f.estado && ESTADOS_ORDEN(f.sugerido) > ESTADOS_ORDEN(f.estado) ? `<p class="tenue">${esc(APP())} dice que ya está «${NOMBRE_ESTADO[f.sugerido]}». <a href="#" id="aplicar-sug">Cambiar</a></p>` : ""}
       </div>
     </div>
     <div class="ficha-cuerpo">
@@ -1436,7 +1440,7 @@ async function vistaFicha(id) {
   accion($("#quitar"), async () => {
     try {
       await api(`/api/catalogo/${encodeURIComponent(id)}`, { method: "DELETE" });
-      aviso(f.tema ? "Oculto del catálogo (el tema y su audio siguen en MixMaster)" : "Idea borrada");
+      aviso(f.tema ? `Oculto del catálogo (el tema y su audio siguen en ${APP()})` : "Idea borrada");
       location.hash = "#/catalogo";
     } catch (e) { aviso(e.message, true); }
   }, f.tema ? "Ocultando…" : "Borrando…");
@@ -1474,7 +1478,7 @@ async function vistaSeparar() {
   vigente(gen), vista.innerHTML = `
     <div class="cabecera"><h1>Separar pistas</h1></div>
     <p class="tenue intro">Saca la voz, la batería, el bajo y las melodías de cualquier canción: para samplear, hacer un remix, practicar o estudiar cómo está mezclado un tema que te gusta. Se hace en tu ordenador con los mismos modelos que usan las mejores herramientas (BS-RoFormer para la voz y Demucs para el resto). Según el ordenador tarda entre 5 y 15 minutos por canción; la primera vez descarga los modelos (~1 GB).</p>
-    ${!d.disponible ? `<div class="panel alerta">${listaVeredicto([["mal", "La separación de pistas no está instalada en este equipo. Actualiza MixMaster a la última versión."]])}</div>` : ""}
+    ${!d.disponible ? `<div class="panel alerta">${listaVeredicto([["mal", `La separación de pistas no está instalada en este equipo. Actualiza ${APP()} a la última versión.`]])}</div>` : ""}
     ${panelAnadir("Separadas", "1. Añade la canción", "Un archivo o un enlace (YouTube, SoundCloud…). Con un WAV o FLAC sale mejor que con un enlace, que llega comprimido.")}
     ${d.originales.length ? `<div class="panel">
       <h2>2. Elige la canción y sepárala</h2>
@@ -1617,7 +1621,7 @@ async function actualizarYa() {
   boton.disabled = true; barra.hidden = false;
   const paso = async () => {
     const e = await api("/api/actualizar").catch(() => null);
-    if (!e) { msg.textContent = "Reiniciando MixMaster…"; return; }
+    if (!e) { msg.textContent = `Reiniciando ${APP()}…`; return; }
     $("i", barra).style.width = (e.progreso || 0) + "%";
     msg.textContent = e.mensaje || "";
     if (e.fase === "error") { boton.disabled = false; return aviso(e.mensaje, true); }
@@ -1718,13 +1722,13 @@ async function vistaNube() {
         <h2>Audios en Google Drive</h2>
         ${!c.drive.disponible ? `<p class="tenue">Esta versión aún no trae la conexión con Google Drive. Llegará en una actualización.</p>`
         : c.drive.vinculado ? `
-          <p>Vinculado con <b>${esc(c.drive.email || "tu cuenta de Google")}</b>. Los audios se guardan en la carpeta <b>MixMaster</b> de tu Drive, con las mismas carpetas que aquí.</p>
+          <p>Vinculado con <b>${esc(c.drive.email || "tu cuenta de Google")}</b>. Los audios se guardan en la carpeta <b>${esc(c.drive.carpeta || CARPETA_DRIVE())}</b> de tu Drive, con las mismas carpetas que aquí.</p>
           <p class="tenue" id="espacio-drive">Mirando el espacio libre…</p>
           <label class="opcion"><input type="checkbox" id="c-audios" ${c.subir_audios ? "checked" : ""}> Subir también los audios (WAV, MP3…)</label>
-          <div class="acciones"><a class="boton" href="https://drive.google.com/drive/search?q=MixMaster" target="_blank">Abrir mi Drive ↗</a><button id="b-desvincular" class="peligro">Desvincular</button></div>`
+          <div class="acciones"><a class="boton" href="https://drive.google.com/drive/search?q=${encodeURIComponent(c.drive.carpeta || CARPETA_DRIVE())}" target="_blank">Abrir mi Drive ↗</a><button id="b-desvincular" class="peligro">Desvincular</button></div>`
         : `
-          <p>Vincula tu Google Drive para guardar también los audios. Usan tu espacio de Google (15 GB gratis), no el de MixMaster.</p>
-          <p class="tenue">MixMaster solo podrá ver los archivos que crea ella misma en la carpeta MixMaster, nunca el resto de tu Drive.</p>
+          <p>Vincula tu Google Drive para guardar también los audios. Usan tu espacio de Google (15 GB gratis), no el de ${esc(APP())}.</p>
+          <p class="tenue">${esc(APP())} solo podrá ver los archivos que crea ella misma en la carpeta ${esc(c.drive.carpeta || CARPETA_DRIVE())}, nunca el resto de tu Drive.</p>
           <div class="acciones"><button class="primario" id="b-drive">Vincular Google Drive</button></div>`}
       </div>
     </div>
