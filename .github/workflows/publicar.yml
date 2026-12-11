@@ -29,7 +29,8 @@ jobs:
         run: |
           V=$(python3 empaquetar/version.py)
           echo "version=$V" >> "$GITHUB_OUTPUT"
-          echo "nombre=$(python3 empaquetar/nombre.py)" >> "$GITHUB_OUTPUT"
+          N=$(python3 empaquetar/nombre.py); test -n "$N"
+          echo "nombre=$N" >> "$GITHUB_OUTPUT"
           if gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "nueva=false" >> "$GITHUB_OUTPUT"; echo "La v$V ya está publicada: no se construye nada."
           else
@@ -76,6 +77,9 @@ jobs:
           sf.write("/tmp/mm/ref.wav", np.stack([y, y], 1), sr, subtype="PCM_16")
           PY
           APP=dist/MixMaster.app/Contents/MacOS/MixMaster
+          # el nombre visible (app/marca.py) se lee bien dentro de la app empaquetada
+          printf 'import marca\nassert isinstance(marca.NOMBRE, str) and marca.NOMBRE\nprint(marca.NOMBRE)\n' > /tmp/mm/marca_ok.py
+          "$APP" /tmp/mm/marca_ok.py
           SCRIPT=$(find dist/MixMaster.app -name compara_matchering.py | head -1)
           "$APP" "$SCRIPT" /tmp/mm/mezcla.wav /tmp/mm/ref.wav --salida /tmp/mm/master
           ls /tmp/mm/master /tmp/mm/master/analisis_salida
@@ -122,6 +126,9 @@ jobs:
           os.makedirs("mm", exist_ok=True)
           sf.write("mm/mezcla.wav", np.stack([x, x], 1) * 0.5, sr, subtype="PCM_24")
           PY
+          # el nombre visible (app/marca.py) se lee bien dentro de la app empaquetada
+          printf 'import marca\nassert isinstance(marca.NOMBRE, str) and marca.NOMBRE\nprint(marca.NOMBRE)\n' > mm/marca_ok.py
+          ./dist/MixMaster/MixMaster.exe mm/marca_ok.py
           SCRIPT=$(find dist/MixMaster -name analiza_mezcla.py | head -1)
           ./dist/MixMaster/MixMaster.exe "$SCRIPT" mm/mezcla.wav --salida mm/analisis
           ls mm/analisis

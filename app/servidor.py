@@ -1054,20 +1054,20 @@ def desvincular_drive():
 
 PAGINA_VUELTA = """<!doctype html><meta charset="utf-8"><title>{app}</title>
 <body style="font-family:system-ui;background:#111;color:#eee;display:grid;place-items:center;height:100vh;margin:0">
-<div style="text-align:center"><h1>{titulo}</h1><p>{texto}</p></div>""".replace("{app}", html_escape(marca.NOMBRE))
+<div style="text-align:center"><h1>{titulo}</h1><p>{texto}</p></div>"""
 
 
 @app.get("/api/nube/drive/vuelta")
 def vuelta_drive(code: str = "", state: str = "", error: str = ""):
     import nube as modulo
     if error or not code:
-        return HTMLResponse(PAGINA_VUELTA.format(titulo="No se ha vinculado", texto="Has cancelado o Google no ha dado permiso. Puedes cerrar esta pestaña."))
+        return HTMLResponse(PAGINA_VUELTA.format(app=html_escape(marca.NOMBRE), titulo="No se ha vinculado", texto="Has cancelado o Google no ha dado permiso. Puedes cerrar esta pestaña."))
     try:
         nube().vincular_drive(code, state)
     except modulo.ErrorNube as ex:
-        return HTMLResponse(PAGINA_VUELTA.format(titulo="No se ha vinculado", texto=html_escape(str(ex))), status_code=400)
+        return HTMLResponse(PAGINA_VUELTA.format(app=html_escape(marca.NOMBRE), titulo="No se ha vinculado", texto=html_escape(str(ex))), status_code=400)
     nube().sincronizar_en_segundo_plano()
-    return HTMLResponse(PAGINA_VUELTA.format(titulo="Google Drive vinculado ✔", texto=f"Ya puedes cerrar esta pestaña y volver a {html_escape(marca.NOMBRE)}."))
+    return HTMLResponse(PAGINA_VUELTA.format(app=html_escape(marca.NOMBRE), titulo="Google Drive vinculado ✔", texto=f"Ya puedes cerrar esta pestaña y volver a {html_escape(marca.NOMBRE)}."))
 
 
 @app.exception_handler(HTTPException)

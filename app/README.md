@@ -59,6 +59,6 @@ app/marca/logo.svg         logo; empaquetar/iconos.py genera desde él mixmaster
 
 ## Nombre y logo (un solo sitio)
 
-Para renombrar la app: cambiar `NOMBRE` en `app/marca.py` y el dibujo en `app/marca/logo.svg`, ejecutar `python empaquetar/iconos.py` (necesita `pip install cairosvg pillow`) y publicar versión. Ventana, menú, título, instalador, accesos directos, nombre en el Mac y título de la release cambian solos.
+Para renombrar la app: cambiar `NOMBRE` en `app/marca.py` y el dibujo en `app/marca/logo.svg`, ejecutar `python empaquetar/iconos.py` (necesita `pip install cairosvg pillow`) y publicar versión. Ventana, menú, título, instalador, accesos directos, nombre del menú de la app en el Mac y título de la release cambian solos. En el Mac, Finder y el Dock siguen mostrando «MixMaster.app» (el nombre del archivo es ID interno: lo busca el actualizador).
 
 **No cambia al renombrar** (ID interno, para no romper actualizaciones ni datos): AppId del instalador, carpeta de instalación y de datos (`%APPDATA%\MixMaster`, `Application Support/MixMaster`), `MixMaster.exe` / `MixMaster.app`, nombre de los instaladores (`MixMaster-Instalador-*.exe`, `MixMaster-Mac-*.dmg`), repo `izangallego/mixmaster`, identificador de Mac `com.izangallego.mixmaster`, carpeta «MixMaster» del Drive, servidor `mixmaster-api` y variables `MIXMASTER_*`.

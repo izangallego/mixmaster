@@ -4,6 +4,8 @@ $repo = Split-Path -Parent $PSScriptRoot
 $marca = Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot 'marca.py')
 $nombre = 'MixMaster'
 if ($marca -match '(?m)^NOMBRE\s*=\s*"([^"]+)"') { $nombre = $Matches[1] }
+$eslogan = 'mezcla y master'
+if ($marca -match '(?m)^ESLOGAN\s*=\s*"([^"]+)"') { $eslogan = $Matches[1] }
 $escritorio = [Environment]::GetFolderPath('Desktop')
 # acceso directo con el nombre anterior: se quita para que no quede repetido
 $viejo = Join-Path $escritorio 'MixMaster.lnk'
@@ -14,6 +16,6 @@ $atajo.TargetPath = Join-Path $repo 'MixMaster.bat'
 $atajo.WindowStyle = 7
 $atajo.WorkingDirectory = $repo
 $atajo.IconLocation = Join-Path $repo 'app\mixmaster.ico'
-$atajo.Description = "${nombre}: mezcla y master"
+$atajo.Description = "${nombre}: $eslogan"
 $atajo.Save()
 Write-Host "Acceso directo creado en $escritorio"
