@@ -14,6 +14,7 @@
  6.59  OK    Mensaje de error del campo (sobre panel)  (#F87171 sobre #12151F)
 13.73  OK    Aviso: texto sobre panel2  (#E6E8F0 sobre #191D2A)
  5.74  OK    Vacío: texto tenue sobre panel  (#8A90A6 sobre #12151F)
+ 5.74  OK    Columna vacía «Arrastra aquí» (normal)  (#8A90A6 sobre #12151F)
  7.40  OK    Columna vacía «Arrastra aquí» al arrastrar encima  (#93A4FF sobre #151A2C)
 13.59  OK    Menú activo: texto sobre azul 14%  (#E6E8F0 sobre #151D37)
 13.85  OK    Fila de tabla con hover: texto  (#E6E8F0 sobre #181C2B)
