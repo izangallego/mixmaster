@@ -24,6 +24,8 @@ La clave de Notion **solo** está en el servidor (variable `NOTION_BUZON`). Nunc
 - **Registro de errores**: opcional; se guardan como mucho los últimos 20.000 caracteres.
 - **Captura**: opcional, 1 por envío, PNG/JPG/WEBP, máx. 3 MB. Se ve en Notion con un enlace largo que no se puede adivinar. La captura y la huella de la IP se **borran a los 90 días** (la fila se queda).
 - **Límites**: sin cuenta, 3 por hora por IP; con cuenta, 10 por hora (por cuenta o IP); como mucho 10 al día por cuenta o IP. Si se pasa, responde **429** con un mensaje en español para enseñar al usuario.
+- **Tope global**: 300 envíos al día entre todos (protege el disco del VPS); después responde 429.
+- **IPv6**: se cuenta por su prefijo /64 (una conexión normal tiene millones de direcciones).
 - **Tope hacia Notion**: 100 filas al día entre todos. Lo que pase de ahí se guarda aquí con `notion_estado = tope` y no se manda.
 - **Si Notion falla**: queda `pendiente` y se reintenta cada 30 min (sin duplicar: antes mira si ya llegó). A los 10 intentos queda `fallido`.
 - **Sin clave** (`NOTION_BUZON` vacía): los envíos se guardan como `pendiente` y salen solos cuando se ponga la clave.
@@ -42,6 +44,8 @@ La clave de Notion **solo** está en el servidor (variable `NOTION_BUZON`). Nunc
 | `registro` | no | solo si el usuario marca la casilla |
 | `contacto` | no | email, solo si marca «podéis escribirme» |
 | `captura` | no | archivo PNG/JPG/WEBP, máx. 3 MB |
+
+El servidor manda la fila a Notion dentro de la misma petición (hasta 15 s): la app debe esperar **20 s o más** antes de dar el envío por fallido.
 
 Respuestas: 2xx = recibido; 400 = algún campo no vale (detalle en `data`); 429 = límite (enseñar `message`).
 Cualquier otro campo que mande la app (cuenta, estado…) se ignora: los pone el servidor.
@@ -62,11 +66,11 @@ Al VPS solo se llega desde el PC de Izan (Claude Code con Remote Control). Solo 
 1. **Notion (Izan)**: Ajustes → Conexiones → Desarrollar o gestionar integraciones → **Nueva integración interna** «MixMaster buzón», con permisos de leer, insertar y actualizar contenido y **sin** información de usuarios. Copiar la clave **sin pegarla en ningún chat**.
 2. **Notion (Izan)**: abrir la base **Buzón de apps** → menú ··· → Conexiones → añadir «MixMaster buzón» (solo en esa base).
 3. **PC de Izan (Claude)**: con la PR ya fusionada (o su rama), en el VPS:
-   1. Copia antes de tocar nada: `cp -a ~/mixmaster-pb ~/mixmaster-pb.copia-$(date +%Y%m%d-%H%M)`.
-   2. Copiar `pb_hooks/buzon.pb.js`, `pb_hooks/buzon_lib.js` y `pb_migrations/1796947500_buzon.js` a las mismas carpetas de `~/mixmaster-pb` (donde ya están `mixmaster_google.pb.js` y `1796780000_archivos.js`).
-   3. Comprobar que la versión de PocketBase es 0.23 o posterior (probado con 0.30.0).
-   4. Abrir el archivo donde está `GOOGLE_SECRETO` y añadir la línea `NOTION_BUZON=` (vacía). **Izan pega él la clave** detrás del `=` y guarda.
-   5. Reiniciar el contenedor de PocketBase y mirar el registro: sin errores, y en el panel aparece la colección `buzon`.
+   1. Mirar cómo está montado: versión de PocketBase (`docker exec <contenedor> /pb/pocketbase --version` o la que salga en el panel) — tiene que ser 0.23 o posterior (probado con 0.30.0) —, dónde están `pb_hooks` y `pb_migrations`, dónde está la variable `GOOGLE_SECRETO` y que el puerto de PocketBase solo escucha en 127.0.0.1 (si no, cualquiera podría falsear su IP).
+   2. Copia antes de tocar nada: copia de seguridad desde el panel de PocketBase (Ajustes → Copias de seguridad) y, con el contenedor parado, `cp -a ~/mixmaster-pb ~/mixmaster-pb.copia-$(date +%Y%m%d-%H%M)`.
+   3. Copiar `pb_hooks/buzon.pb.js`, `pb_hooks/buzon_lib.js` y `pb_migrations/1796947500_buzon.js` a las mismas carpetas de `~/mixmaster-pb` (donde ya están `mixmaster_google.pb.js` y `1796780000_archivos.js`).
+   4. En el archivo donde está `GOOGLE_SECRETO`, añadir la línea `NOTION_BUZON=` (vacía). **Izan pega él la clave** detrás del `=` y guarda. Nadie la copia a ningún chat.
+   5. Volver a crear el contenedor para que lea la variable nueva (`docker compose up -d` en su carpeta; un simple `docker restart` no la lee). Comprobar que existe sin enseñarla: `docker exec <contenedor> sh -c 'test -n "$NOTION_BUZON" && echo puesta'`. Mirar el registro: sin errores, y en el panel aparece la colección `buzon`.
 4. **Prueba real (Claude)**: desde el VPS o el PC
    `curl -X POST https://mixmaster-api.gibs-ops.com/api/collections/buzon/records -F tipo=Otro -F "mensaje=Prueba de puesta en marcha del buzón" -F version=prueba -F sistema=VPS`
    → en 1-2 s aparece la fila en Buzón de apps (Estado = Nuevo). Probar otra con `-F captura=@imagen.png` y abrir el enlace de la captura. Después marcar las dos filas de prueba como Descartado.
@@ -75,6 +79,6 @@ Al VPS solo se llega desde el PC de Izan (Claude Code con Remote Control). Solo 
 ## Cómo se deshace
 
 - **Dejar de mandar a Notion al momento**: quitar `NOTION_BUZON` y reiniciar el contenedor (los envíos se siguen guardando como pendientes).
-- **Quitar el buzón**: borrar `buzon.pb.js` y `buzon_lib.js` de `~/mixmaster-pb/pb_hooks` y reiniciar. Para borrar también la colección y sus capturas: `pocketbase migrate down 1` (con copia antes) y quitar el archivo de la migración.
+- **Quitar el buzón**: borrar `buzon.pb.js` y `buzon_lib.js` de `~/mixmaster-pb/pb_hooks` y reiniciar. Para borrar también la colección y sus capturas (con copia antes y el contenedor parado): `docker compose run --rm <servicio> /pb/pocketbase migrate down 1 --dir=/pb/pb_data` (rutas según cómo esté montado; deshace la última migración, que tiene que ser la del buzón) y quitar el archivo de la migración.
 - **Notion**: revocar la integración «MixMaster buzón» en Ajustes → Conexiones.
 - Volver atrás del todo: restaurar la copia `~/mixmaster-pb.copia-…`.

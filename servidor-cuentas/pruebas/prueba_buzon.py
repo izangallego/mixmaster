@@ -306,8 +306,10 @@ class Prueba:
         print("5. Límites")
         ip = self.nueva_ip()
         codigos = [self.enviar(base, ip=ip)[0] for _ in range(4)]
-        self.comprueba("sin cuenta: 3 por hora y el 4.º da 429", codigos[:3] == [200] * 3 or all(c in (200, 204) for c in codigos[:3]) and codigos[3] == 429, codigos)
+        self.comprueba("sin cuenta: 3 por hora y el 4.º da 429", all(c in (200, 204) for c in codigos[:3]) and codigos[3] == 429, codigos)
         self.comprueba("otra IP sí puede", self.enviar(base)[0] in (200, 204))
+        codigos = [self.enviar(base, ip="2001:db8:1:2:%x::1" % i)[0] for i in range(4)]
+        self.comprueba("IPv6: la misma /64 cuenta como una sola IP", all(c in (200, 204) for c in codigos[:3]) and codigos[3] == 429, codigos)
         s, r = peticion(self.url + "/api/collections/users/records", "POST",
                         {"email": "u@prueba.local", "password": "ContraseñaDePrueba123", "passwordConfirm": "ContraseñaDePrueba123"})
         s, r = peticion(self.url + "/api/collections/users/auth-with-password", "POST",
@@ -350,7 +352,17 @@ class Prueba:
         self.comprueba("tras 10 intentos queda «fallido» (se deja de reintentar)", self.fila(rid)["notion_estado"] == "fallido", self.fila(rid))
         Notion.modo = "ok"
 
-        print("7. Tope de 100 al día hacia Notion")
+        print("7. Topes globales")
+        c = self.db()
+        n = c.execute("SELECT COUNT(*) FROM buzon").fetchone()[0]
+        for i in range(300 - n):
+            c.execute("INSERT INTO buzon (id, tipo, mensaje, notion_estado, created, updated) VALUES (?, 'Otro', 'relleno de prueba', 'tope', strftime('%Y-%m-%d %H:%M:%fZ','now'), strftime('%Y-%m-%d %H:%M:%fZ','now'))", ("global%09d" % i,))
+        c.commit()
+        s, r = self.enviar(base)
+        self.comprueba("tope global de 300 al día: 429", s == 429, (s, r))
+        c.execute("UPDATE buzon SET created = strftime('%Y-%m-%d %H:%M:%fZ','now','-2 days') WHERE id LIKE 'global%'")
+        c.commit()
+        c.close()
         c = self.db()
         for i in range(100):
             c.execute("INSERT INTO buzon (id, tipo, mensaje, notion_estado, created, updated) VALUES (?, 'Otro', 'relleno de prueba', 'enviado', strftime('%Y-%m-%d %H:%M:%fZ','now'), strftime('%Y-%m-%d %H:%M:%fZ','now'))",

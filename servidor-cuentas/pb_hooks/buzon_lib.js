@@ -14,6 +14,7 @@ const LIMITES = {
   horaSinCuenta: 3,   // envíos por hora y por IP sin sesión
   horaConCuenta: 10,  // envíos por hora con sesión (por cuenta o IP)
   dia: 10,            // envíos al día por cuenta o IP
+  topeGlobalDia: 300, // envíos al día entre todos (protege el disco del VPS)
   topeNotionDia: 100, // filas al día hacia Notion entre todos; el resto se queda aquí («tope»)
   intentosMax: 10,    // reintentos (cada 30 min) antes de darlo por «fallido»
   diasCaptura: 90,    // a los 90 días se borran la captura y la huella de la IP
@@ -46,6 +47,9 @@ function comprobarLimites(app, userId, ipHash) {
   if (contar(app, quien + " AND created >= {:dia}", p) >= LIMITES.dia) {
     return "Ya has enviado " + LIMITES.dia + " mensajes hoy. Prueba otra vez mañana.";
   }
+  if (contar(app, "created >= {:dia}", p) >= LIMITES.topeGlobalDia) {
+    return "Hoy hemos recibido muchos mensajes. Prueba otra vez mañana.";
+  }
   return "";
 }
 
@@ -56,9 +60,19 @@ function ipCliente(e) {
   const xff = String((e.requestInfo().headers || {})["x_forwarded_for"] || "");
   if (xff && /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|127\.|::1$|f[cd])/i.test(directa)) {
     const ultima = xff.split(",").pop().trim();
-    if (ultima) return ultima;
+    if (ultima) return agrupar(ultima);
   }
-  return e.realIP();
+  return agrupar(e.realIP());
+}
+
+// Una conexión IPv6 normal tiene millones de direcciones: se cuentan por su prefijo /64.
+function agrupar(ip) {
+  if (ip.indexOf(":") < 0) return ip;
+  const partes = ip.split("::");
+  const izq = partes[0] ? partes[0].split(":") : [];
+  const der = partes.length > 1 && partes[1] ? partes[1].split(":") : [];
+  const todo = partes.length > 1 ? izq.concat(new Array(Math.max(0, 8 - izq.length - der.length)).fill("0"), der) : izq;
+  return todo.slice(0, 4).map((x) => x.toLowerCase().replace(/^0+(?=.)/, "")).join(":") + "::/64";
 }
 
 function trozos(texto) {
@@ -202,18 +216,23 @@ function reintentar(app) {
 
 // Borra capturas y huellas de IP de más de 90 días. La fila (y la de Notion) se queda.
 function limpiar(app) {
-  const lista = app.findRecordsByFilter(
-    "buzon",
-    "created < {:limite} && (captura != '' || ip_hash != '')",
-    "created", 200, 0,
-    { limite: fechaPB(LIMITES.diasCaptura * 24 * 3600 * 1000) },
-  );
-  lista.forEach((rec) => {
-    rec.set("captura", null);
-    rec.set("ip_hash", "");
-    app.save(rec);
-  });
-  return lista.length;
+  let total = 0;
+  for (let vuelta = 0; vuelta < 50; vuelta++) {
+    const lista = app.findRecordsByFilter(
+      "buzon",
+      "created < {:limite} && (captura != '' || ip_hash != '')",
+      "created", 200, 0,
+      { limite: fechaPB(LIMITES.diasCaptura * 24 * 3600 * 1000) },
+    );
+    lista.forEach((rec) => {
+      rec.set("captura", null);
+      rec.set("ip_hash", "");
+      app.save(rec);
+    });
+    total += lista.length;
+    if (lista.length < 200) break;
+  }
+  return total;
 }
 
-module.exports = { LIMITES, ipCliente, comprobarLimites, enviar, reintentar, limpiar, titulo };
+module.exports = { LIMITES, ipCliente, agrupar, comprobarLimites, enviar, reintentar, limpiar, titulo };
