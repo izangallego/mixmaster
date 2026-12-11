@@ -3,7 +3,7 @@
 // PocketBase no lo carga solo, solo cuando lo pide el hook.
 //
 // Variables del contenedor (ninguna va en el repo):
-//   NOTION_BUZON          clave de la integración de Notion «MixMaster buzón» (solo conectada a la base Buzón de apps).
+//   NOTION_BUZON          clave de la integración de Notion «Buzón de apps» (una para todas las apps; solo conectada a la base Buzón de apps).
 //                         Sin ella, los envíos se guardan aquí como «pendiente» y no se manda nada.
 //   NOTION_BUZON_BASE     (opcional) id de la base de Notion. Por defecto, la base «Buzón de apps».
 //   NOTION_BUZON_APP      (opcional) valor de la columna App. Por defecto «Sonvane/APP-14».
