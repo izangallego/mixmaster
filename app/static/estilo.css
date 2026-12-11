@@ -35,6 +35,11 @@
   --acento2-claro: #A78BFA;
   --degradado: linear-gradient(135deg, var(--acento) 0%, var(--acento2) 100%);
   --degradado-h: linear-gradient(90deg, var(--acento), var(--acento2));
+  /* colores del logo (app/marca/logo.svg), solo para el nombre de la cabecera */
+  --marca-texto: #FBF5EC;   /* crema del fondo del logo */
+  --marca-coral: #F26B5B;
+  --marca-turquesa: #3AAFA3;
+  --marca-amarillo: #F4C14A;
   /* estados (bien / ojo / mal / info) */
   --ok: #34D399;
   --ojo: #FBBF24;
@@ -74,7 +79,9 @@ h3 { font-size: 14px; }
 }
 .marca { display: flex; align-items: center; gap: 10px; font-size: 19px; text-decoration: none; padding: 4px 8px; }
 /* nombre y logo: vienen de app/marca.py y app/marca/logo.svg (no escribirlos aquí) */
-.marca .nombre { color: var(--acento-claro); font-weight: 700; background: var(--degradado-h); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+/* texto crema a juego con el logo y, debajo, una rayita con las 3 pistas (coral, turquesa, amarillo) */
+.marca .nombre { color: var(--marca-texto); font-weight: 700; letter-spacing: .01em; padding-bottom: 4px;
+  background: linear-gradient(90deg, var(--marca-coral) 0 33.33%, var(--marca-turquesa) 33.33% 66.66%, var(--marca-amarillo) 66.66% 100%) left bottom / 100% 2px no-repeat; }
 .logo { width: 26px; height: 26px; flex: none; display: block; }
 nav { display: flex; flex-direction: column; gap: 2px; }
 nav a { text-decoration: none; padding: 8px 10px; border-radius: 8px; color: var(--tenue); }
