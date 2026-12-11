@@ -66,8 +66,16 @@ const ok = (n, v, d = '') => { v ? bien++ : mal++; console.log((v ? 'OK   ' : 'F
   ok('Inicio: va a la primera', await p.evaluate(() => document.activeElement.dataset.p === 'guia'));
   // 6. foco con teclado visible (anillo crema) en un botón
   await p.keyboard.press('Tab'); await espera(200);
-  const anillo = await p.evaluate(() => { const e = document.activeElement; const c = getComputedStyle(e); return c.boxShadow + ' ' + c.outlineStyle; });
+  const anillo = await p.evaluate(() => { const e = document.activeElement; const c = getComputedStyle(e); return c.outlineColor + ' ' + c.outlineStyle; });
   ok('foco: anillo visible', /243, 238, 231/.test(anillo), anillo);
+  // el anillo no lo tapa ningún estado: segmento activo del Catálogo, pestaña activa de Mi cuenta y principal con ratón encima
+  const focoEn = async sel => { await p.focus(sel); await p.keyboard.press('Shift+Tab'); await p.keyboard.press('Tab');
+    return p.evaluate(s => { const e = document.activeElement; const c = getComputedStyle(e); return e.matches(s) && c.outlineStyle === 'solid' && c.outlineColor === 'rgb(243, 238, 231)'; }, sel); };
+  await p.goto(BASE + '#/catalogo'); await espera(1000);
+  ok('foco visible: segmento activo del Catálogo', await focoEn('.segmentos button.activa'));
+  ok('foco visible: botón principal con el ratón encima', await (async () => { await p.hover('.cabecera .primario'); return focoEn('.cabecera .primario'); })());
+  await p.goto(BASE + '#/nube'); await espera(1000);
+  ok('foco visible: pestaña activa de Mi cuenta', await focoEn('.pestanas-acceso button.activa'));
   // 7. diálogo: rayita de 3 pistas arriba y botones en franja
   await p.click('[data-abrir-buzon]'); await espera(500);
   ok('diálogo: rayita con las 3 pistas', (await estilo('.buzon', 'backgroundImage')).includes('linear-gradient'));

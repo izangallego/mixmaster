@@ -11,7 +11,7 @@ Aquí está lo que se ha construido en la app de verdad, con capturas reales (ap
 - **Logo** (`app/marca/logo.svg`): la misma S de onda con 3 pistas, sobre fondo grafito; iconos de Windows y Mac
   rehechos con `python empaquetar/iconos.py`. El nombre «Sonvane» ya no lleva rayita de colores (la lleva el logo).
 - **Botones propios** («teclas»): principal coral con texto tinta, secundario grafito, fantasma y peligro (solo contorno,
-  se rellena al pasar el ratón); estados normal, hover, pulsado (se hunde 1 px), foco con teclado (doble anillo crema),
+  se rellena al pasar el ratón); estados normal, hover, pulsado (se hunde 1 px), foco con teclado (anillo crema separado, que ningún estado tapa),
   cargando y desactivado; tamaños pequeño, normal y grande.
 - **Pulido**: menú lateral con iconos y grupos (Música / Publicar; abajo Mi cuenta, Ajustes, buzón y la tarjetita de cuenta),
   tarjetas de tema con una pista del color de su tipo, botones grandes de «Mis temas» con icono, rótulos de sección,
@@ -28,7 +28,7 @@ Aquí está lo que se ha construido en la app de verdad, con capturas reales (ap
 
 ## Comprobaciones
 
-- `pruebas.js` (este paso): 26 bien. `node docs/rediseno-app14/paso4-paleta-botones/app/pruebas.js` con la app en el 8765.
+- `pruebas.js` (este paso): 29 bien. `node docs/rediseno-app14/paso4-paleta-botones/app/pruebas.js` con la app en el 8765.
 - `paso2-componentes/pruebas.js`: 18 bien. `buzon-app/prueba_ventana.js`: 34 bien. `buzon-app/prueba_buzon_app.py`: 40 bien.
 - `contraste.py` → `contraste.txt` (lee la paleta real de `estilo.css`): todo cumple (texto ≥ 4,5:1; bordes y foco ≥ 3:1).
 - `VERSION` sin tocar (0.8.0): el CI no construye nada.
