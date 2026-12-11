@@ -25,6 +25,7 @@ casos=[
  ("Mensaje de error del campo (sobre panel)", P['mal'], P['panel']),
  ("Aviso: texto sobre panel2", P['texto'], P['panel2']),
  ("Vacío: texto tenue sobre panel", P['tenue'], P['panel']),
+ ("Columna vacía «Arrastra aquí» (normal)", P['tenue'], P['panel']),
  ("Columna vacía «Arrastra aquí» al arrastrar encima", P['claro'], mix(P['acento'],P['panel'],.06)),
  ("Menú activo: texto sobre azul 14%", P['texto'], mix(P['acento'],'#0E1019',.14)),
  ("Fila de tabla con hover: texto", P['texto'], mix(P['panel3'],P['panel'],.45)),

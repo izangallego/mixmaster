@@ -470,7 +470,7 @@ a.panel:hover { border-color: var(--borde-fuerte); background: color-mix(in srgb
 .tarjeta.arrastrando { opacity: .5; border-style: dashed; }
 .ref:hover, .pista-ab:hover { border-color: var(--borde-fuerte); }
 .panel.seleccionado, .ref.activa, .opcion.activa, .pista-ab.activa { border-color: var(--acento); box-shadow: 0 0 0 1px var(--acento) inset; }
-.col-vacia { display: grid; place-items: center; flex: 1; min-height: 70px; border: 1.5px dashed var(--borde); border-radius: 9px; color: var(--apagado); font-size: 12px; }
+.col-vacia { display: grid; place-items: center; flex: 1; min-height: 70px; border: 1.5px dashed var(--borde); border-radius: 9px; color: var(--tenue); font-size: 12px; }
 .columna.encima .col-vacia { border-color: var(--acento); color: var(--acento-claro); }
 
 /* navegación: menú lateral, pestañas, segmentos y pasos */
