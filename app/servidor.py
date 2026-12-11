@@ -1090,9 +1090,12 @@ def sistema_operativo() -> str:
         if sys.platform == "darwin":
             chip = "Apple Silicon" if platform.machine() == "arm64" else "Intel"
             if chip == "Intel":  # versión Intel con Rosetta en un Mac Apple Silicon
-                r = subprocess.run(["sysctl", "-n", "sysctl.proc_translated"], capture_output=True, text=True, timeout=3)
-                if r.stdout.strip() == "1":
-                    chip = "Apple Silicon, con Rosetta"
+                try:
+                    r = subprocess.run(["sysctl", "-n", "sysctl.proc_translated"], capture_output=True, text=True, timeout=3)
+                    if r.stdout.strip() == "1":
+                        chip = "Apple Silicon, con Rosetta"
+                except Exception:
+                    pass
             return f"macOS {platform.mac_ver()[0] or '?'} ({chip})"
         return f"{platform.system()} {platform.release()}"[:120]
     except Exception:
