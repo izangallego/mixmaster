@@ -6,7 +6,7 @@ está en `servidor-cuentas/BUZON.md`.
 ## Cómo funciona
 
 ```
-ventana (app/static/buzon.js) → servidor local (POST /api/buzon en app/servidor.py) → servidor de cuentas (app/nube.py) → Notion
+ventana (app/static/buzon.js + buzon.css) → servidor local (POST /api/buzon en app/servidor.py) → servidor de cuentas (app/nube.py) → Notion
 ```
 
 - Se abre con el botón **«Sugerencias y errores»** al pie del menú lateral (en todas las pantallas) y desde **Ajustes**.
