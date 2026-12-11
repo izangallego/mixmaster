@@ -32,9 +32,9 @@ function aviso(texto, tipo = "ok") {
   if (tipo === true) tipo = "error";
   if (tipo === false) tipo = "ok";
   const el = $("#aviso");
-  el.textContent = texto;
-  el.className = "aviso " + tipo;
   el.setAttribute("role", tipo === "error" ? "alert" : "status");
+  el.className = "aviso " + tipo;
+  el.textContent = texto;
   el.hidden = false;
   clearTimeout(aviso.t);
   aviso.t = setTimeout(() => (el.hidden = true), tipo === "error" ? 7000 : 3500);
@@ -175,7 +175,8 @@ document.addEventListener("click", e => {
     const orden = ["mezcla", "master", "pista"];
     rolesElegidos[n] = orden[(orden.indexOf(adivinarRol(n)) + 1) % 3];
     localStorage.setItem("roles", JSON.stringify(rolesElegidos));
-    router();
+    const conTeclado = e.detail === 0, nombre = rol.dataset.nombre;
+    router().then(() => { if (conTeclado) document.querySelector(`.rol[data-nombre="${CSS.escape(nombre)}"]`)?.focus(); });
   }
 });
 
@@ -258,11 +259,12 @@ function activarAnadir(raizEl, alTerminar) {
       const url = campo.value.trim();
       $(".campo-error", p)?.remove();
       if (!url) {
-        campo.classList.add("error"); campo.setAttribute("aria-invalid", "true");
-        campo.closest(".fila").insertAdjacentHTML("afterend", `<div class="campo-error">Pega un enlace antes de descargar.</div>`);
+        const idError = "err-" + Math.random().toString(36).slice(2);
+        campo.classList.add("error"); campo.setAttribute("aria-invalid", "true"); campo.setAttribute("aria-describedby", idError);
+        campo.closest(".fila").insertAdjacentHTML("afterend", `<div class="campo-error" id="${idError}" role="alert">Pega un enlace antes de descargar.</div>`);
         return campo.focus();
       }
-      campo.classList.remove("error"); campo.removeAttribute("aria-invalid");
+      campo.classList.remove("error"); campo.removeAttribute("aria-invalid"); campo.removeAttribute("aria-describedby");
       try {
         const t = await api("/api/enlace", { method: "POST", body: { destino, url } });
         log.hidden = false; log.dataset.log = t.id; log.textContent = "Empezando…";
@@ -272,7 +274,7 @@ function activarAnadir(raizEl, alTerminar) {
     };
     accion($(".bajar", p), bajar, "Empezando…");
     campo.onkeydown = e => { if (e.key === "Enter") $(".bajar", p).click(); };
-    campo.oninput = () => { campo.classList.remove("error"); campo.removeAttribute("aria-invalid"); $(".campo-error", p)?.remove(); };
+    campo.oninput = () => { campo.classList.remove("error"); campo.removeAttribute("aria-invalid"); campo.removeAttribute("aria-describedby"); $(".campo-error", p)?.remove(); };
   });
 }
 
@@ -448,13 +450,19 @@ async function vistaTema(tipo, nombre) {
     </div>
     <div class="pestanas">${pestanas.map(([k, n]) => `<button data-p="${k}" class="${k === pestanaTema ? "activa" : ""}">${n}</button>`).join("")}</div>
     <div id="contenido"></div>`;
-  vista.querySelectorAll(".pestanas button").forEach(b => (b.onclick = () => { pestanaTema = b.dataset.p; vistaTema(tipo, nombre); }));
+  vista.querySelectorAll(".pestanas button").forEach(b => (b.onclick = async () => {
+    pestanaTema = b.dataset.p;
+    const conTeclado = document.activeElement === b;
+    await router();
+    if (conTeclado) $(`.pestanas button[data-p="${pestanaTema}"]`)?.focus();
+  }));
   if ($("#abrir")) $("#abrir").onclick = () => api("/api/abrir", { method: "POST", body: { ruta: t.carpeta } }).catch(e => aviso(e.message, true));
   const c = $("#contenido");
   ({ guia: pGuia, mapa: pMapa, archivos: pArchivos, analisis: pAnalisis, master: pMaster, comparar: pComparar, versiones: pVersiones, notas: pNotas })[pestanaTema](c, t);
 }
 
-const recargar = t => () => vistaTema(t.tipo, t.nombre);
+// Volver a pintar el tema por el router: así también salen «cargando» y el error con «Reintentar».
+const recargar = t => () => router();
 
 function trabajoEnCurso(t, tipo) {
   return [...vigilados.values()].map(v => v.t).find(x => x.tema === `${t.tipo}/${t.nombre}` && x.tipo === tipo && x.estado === "en curso");
@@ -464,7 +472,7 @@ async function lanzarAnalisis(t) {
   try {
     const tr = await api("/api/analizar", { method: "POST", body: { tipo: t.tipo, nombre: t.nombre } });
     vigilar(tr, recargar(t));
-    recargar(t)();
+    await recargar(t)();
   } catch (e) { aviso(e.message, true); }
 }
 
@@ -657,7 +665,7 @@ const PASOS_ACTIVAR = {
       try {
         const tr = await api("/api/matchering", { method: "POST", body: { tipo: t.tipo, nombre: t.nombre, mezcla: elegirPremaster(t).nombre, referencia: ref.ruta, techo_tp: parseFloat($("#g-tp", caja)?.value || "-1") } });
         vigilar(tr, recargar(t));
-        recargar(t)();
+        await recargar(t)();
       } catch (e) { aviso(e.message, true); }
     }, "Empezando…");
   },
@@ -665,7 +673,7 @@ const PASOS_ACTIVAR = {
     accion($("#g-guardar-notas", caja), async () => {
       try {
         await api(`/api/tema/${encodeURIComponent(t.tipo)}/${encodeURIComponent(t.nombre)}/notas`, { method: "PUT", body: { texto: $("#g-notas", caja).value } });
-        aviso("Notas guardadas"); recargar(t)();
+        aviso("Notas guardadas"); await recargar(t)();
       } catch (e) { aviso(e.message, true); }
     }, "Guardando…");
   },
@@ -682,7 +690,7 @@ async function lanzarMapa(t) {
   try {
     const tr = await api("/api/mapa", { method: "POST", body: { tipo: t.tipo, nombre: t.nombre } });
     vigilar(tr, recargar(t));
-    recargar(t)();
+    await recargar(t)();
   } catch (e) { aviso(e.message, true); }
 }
 
@@ -1061,13 +1069,12 @@ async function vistaReferencias() {
           <td class="n" data-k="lufs">—</td><td class="n" data-k="true_peak">—</td><td class="n" data-k="lra">—</td><td class="n" data-k="crest">—</td>
           <td><audio controls preload="none" src="${archivoUrl(r.ruta)}" style="height:30px"></audio></td></tr>`).join("")}</table>
         <div class="sep"></div><button id="medir-todo">Medir todas</button>`
-      : `<div class="vacio"><h2>No hay referencias</h2>Guarda en la carpeta Referencias WAV de temas del subgénero (rage, pluggnb, dark plugg, trap Atlanta). Matchering las usa como objetivo.</div>`}
+      : `<div class="vacio"><h2>No hay referencias</h2><p>Añade temas del subgénero (rage, pluggnb, dark plugg, trap Atlanta) en el recuadro de arriba o en la carpeta Referencias. Matchering las usa como objetivo.</p></div>`}
     </div>`;
   $("#anadir-ref").onclick = () => ($("#caja-ref").hidden = !$("#caja-ref").hidden);
   activarAnadir(vista, vistaReferencias);
   const b = $("#medir-todo");
-  if (b) b.onclick = async () => {
-    b.disabled = true; b.classList.add("cargando"); b.textContent = "Midiendo…";
+  accion(b, async () => {
     for (const [i, r] of refs.entries()) {
       try {
         const m = await api(`/api/medir?ruta=${encodeURIComponent(r.ruta)}`);
@@ -1075,8 +1082,8 @@ async function vistaReferencias() {
         for (const k of ["lufs", "true_peak", "lra", "crest"]) fila.querySelector(`[data-k="${k}"]`).textContent = fmt(m[k]);
       } catch (e) { aviso(e.message, true); }
     }
-    b.classList.remove("cargando"); b.textContent = "Medidas listas";
-  };
+    aviso("Medidas listas");
+  }, "Midiendo…");
 }
 
 const CHECKLIST = [
@@ -1100,7 +1107,7 @@ function vistaExportar() {
     const sel = [...vista.querySelectorAll(".check input:checked")].map(x => +x.dataset.i);
     localStorage.setItem("checklist", JSON.stringify(sel));
   }));
-  $("#ck-reset").onclick = () => { localStorage.removeItem("checklist"); vistaExportar(); };
+  $("#ck-reset").onclick = () => { localStorage.removeItem("checklist"); vistaExportar(); aviso("Checklist vacía", "info"); };
 }
 
 function vistaAjustes() {
@@ -1322,7 +1329,7 @@ async function vistaFicha(id) {
       </div>
     </div>
     <div class="ficha-cab">
-      <label class="portada-zona" title="Cambiar portada">${portada(f, "grande")}<input type="file" accept="image/png,image/jpeg,image/webp" hidden><small id="portada-info" class="tenue">${f.portada ? "Cambiar portada" : "Añadir portada"}</small></label>
+      <label class="portada-zona" title="Cambiar portada">${portada(f, "grande")}<input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Cambiar portada"><small id="portada-info" class="tenue">${f.portada ? "Cambiar portada" : "Añadir portada"}</small></label>
       <div class="ficha-txt">
         <input class="titulo-grande" data-k="titulo" value="${esc(f.titulo)}">
         <div class="fila">
@@ -1386,11 +1393,13 @@ async function vistaFicha(id) {
     vistaFicha(id);
   }));
   if ($("#aplicar-sug")) $("#aplicar-sug").onclick = async e => { e.preventDefault(); await guardar({ estado: f.sugerido }); vistaFicha(id); };
-  $("#quitar").onclick = async () => {
-    await api(`/api/catalogo/${encodeURIComponent(id)}`, { method: "DELETE" });
-    aviso(f.tema ? "Oculto del catálogo (el tema y su audio siguen en MixMaster)" : "Idea borrada");
-    location.hash = "#/catalogo";
-  };
+  accion($("#quitar"), async () => {
+    try {
+      await api(`/api/catalogo/${encodeURIComponent(id)}`, { method: "DELETE" });
+      aviso(f.tema ? "Oculto del catálogo (el tema y su audio siguen en MixMaster)" : "Idea borrada");
+      location.hash = "#/catalogo";
+    } catch (e) { aviso(e.message, true); }
+  }, f.tema ? "Ocultando…" : "Borrando…");
   $(".portada-zona input").onchange = async ev => {
     const file = ev.target.files[0];
     if (!file) return;
@@ -1448,20 +1457,20 @@ async function vistaSeparar() {
           <audio controls preload="none" src="${archivoUrl(w.ruta)}"></audio></div>`).join("")}</div>` : `<p class="tenue">Todavía sin pistas (¿sigue separando o falló?).</p>`}
       </div>`).join("")}` : ""}`;
   activarAnadir(vista, vistaSeparar);
-  vista.querySelectorAll("[data-sep]").forEach(b => (b.onclick = async () => {
+  vista.querySelectorAll("[data-sep]").forEach(b => accion(b, async () => {
     try {
       const t = await api("/api/separar", { method: "POST", body: { ruta: b.dataset.sep, modelo: $("#sep-modelo").value } });
       vigilar(t, () => { if (location.hash.startsWith("#/separar")) vistaSeparar(); });
-      vistaSeparar();
+      await vistaSeparar();
     } catch (e) { aviso(e.message, true); }
-  }));
+  }, "Empezando…"));
   vista.querySelectorAll("[data-abrir]").forEach(b => (b.onclick = () => api("/api/abrir", { method: "POST", body: { ruta: b.dataset.abrir } }).catch(e => aviso(e.message, true))));
-  vista.querySelectorAll("[data-atema]").forEach(b => (b.onclick = async () => {
+  vista.querySelectorAll("[data-atema]").forEach(b => accion(b, async () => {
     try {
       const t = await api("/api/separadas/a-tema", { method: "POST", body: { carpeta: b.dataset.atema } });
       location.hash = `#/tema/Pistas/${encodeURIComponent(t.nombre)}`;
     } catch (e) { aviso(e.message, true); }
-  }));
+  }, "Preparando…"));
 }
 
 // ------------------------------------------------------------ mis cuentas
@@ -1685,18 +1694,18 @@ async function vistaNube() {
         ["ojo", "Si quitas «Subir también los audios», en otro ordenador verás tus notas y análisis pero no los WAV."],
       ])}
     </div>`;
-  $("#b-sinc").onclick = async () => { try { await api("/api/nube/sincronizar", { method: "POST" }); vistaNube(); pieNube(); } catch (e) { aviso(e.message, true); } };
-  $("#b-salir").onclick = async () => { await api("/api/nube/salir", { method: "POST" }); aviso("Sesión cerrada. Tus archivos siguen en este PC."); vistaNube(); pieNube(); };
+  accion($("#b-sinc"), async () => { try { await api("/api/nube/sincronizar", { method: "POST" }); await vistaNube(); pieNube(); } catch (e) { aviso(e.message, true); } }, "Sincronizando…");
+  accion($("#b-salir"), async () => { try { await api("/api/nube/salir", { method: "POST" }); aviso("Sesión cerrada. Tus archivos siguen en este PC."); await vistaNube(); pieNube(); } catch (e) { aviso(e.message, true); } }, "Cerrando…");
   $("#c-auto").onchange = e => api("/api/nube/ajustes", { method: "POST", body: { auto: e.target.checked } });
   if ($("#c-audios")) $("#c-audios").onchange = e => api("/api/nube/ajustes", { method: "POST", body: { subir_audios: e.target.checked } });
-  if ($("#b-drive")) $("#b-drive").onclick = async () => {
+  accion($("#b-drive"), async () => {
     try {
       await api("/api/nube/drive", { method: "POST" });
-      aviso("Se ha abierto Google en tu navegador. Acepta el permiso y vuelve aquí.");
+      aviso("Se ha abierto Google en tu navegador. Acepta el permiso y vuelve aquí.", "info");
       esperarDrive(0);
     } catch (e) { aviso(e.message, true); }
-  };
-  if ($("#b-desvincular")) $("#b-desvincular").onclick = async () => { await api("/api/nube/drive", { method: "DELETE" }); aviso("Drive desvinculado. Tus audios siguen en tu Drive y en este PC."); vistaNube(); };
+  }, "Abriendo Google…");
+  accion($("#b-desvincular"), async () => { try { await api("/api/nube/drive", { method: "DELETE" }); aviso("Drive desvinculado. Tus audios siguen en tu Drive y en este PC."); await vistaNube(); } catch (e) { aviso(e.message, true); } }, "Desvinculando…");
   if ($("#espacio-drive")) api("/api/nube/espacio").then(e => {
     $("#espacio-drive").textContent = e.limite ? `Usas ${gb(e.usado)} de ${gb(e.limite)} de tu Google Drive.` : `Usas ${gb(e.usado)} de tu Google Drive.`;
   }).catch(() => ($("#espacio-drive").textContent = ""));
@@ -1717,8 +1726,10 @@ async function router() {
   const ruta = partes[0] || "temas";
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("activa", a.dataset.ruta === ruta || (ruta === "tema" && a.dataset.ruta === "temas") || (ruta === "ficha" && a.dataset.ruta === "catalogo")));
   // Si la pantalla tarda, barras grises en vez de dejar la anterior o una pantalla en blanco.
+  // En cuanto la vista pinta algo (ver el observador de abajo) se cancela, aunque siga cargando una parte secundaria.
+  const n = (router.n = (router.n || 0) + 1);
   clearTimeout(router.t);
-  router.t = setTimeout(() => { vista.innerHTML = cargando(); }, 250);
+  const t = (router.t = setTimeout(() => { if (n === router.n) vista.innerHTML = cargando(); }, 250));
   try {
     ESTADO = ESTADO || (await api("/api/estado"));
     if (!ESTADO.existe && ruta !== "ajustes") {
@@ -1734,12 +1745,18 @@ async function router() {
     if (ruta === "ficha") return await vistaFicha(partes.slice(1).join("/"));
     await ({ temas: vistaTemas, separar: vistaSeparar, catalogo: vistaCatalogo, cuentas: vistaCuentas, nube: vistaNube, referencias: vistaReferencias, exportar: vistaExportar, ajustes: vistaAjustes }[ruta] || vistaTemas)();
   } catch (e) {
-    vista.innerHTML = errorPantalla(e.message, "No se ha podido abrir esta pantalla");
+    if (n === router.n) vista.innerHTML = errorPantalla(e.message, "No se ha podido abrir esta pantalla");
   } finally {
-    clearTimeout(router.t);
+    clearTimeout(t);
+    // Si esta pantalla era vieja (el usuario ya fue a otra) y ha terminado después que la nueva,
+    // ha pintado encima: se vuelve a pintar la pantalla actual.
+    if (n === router.n) router.terminada = n;
+    else if (router.terminada === router.n) router();
   }
 }
 
-window.addEventListener("hashchange", router);
+// Cualquier pintado de la vista cancela el esqueleto pendiente.
+new MutationObserver(() => clearTimeout(router.t)).observe(vista, { childList: true });
+window.addEventListener("hashchange", () => router());
 router();
 pieNube();
