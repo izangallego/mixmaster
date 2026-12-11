@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Hoja de componentes · APP-14 paso 2</title>
+<!-- Usa la hoja de estilo REAL de la app: lo que se ve aquí es lo que sale en la app. -->
+<link rel="stylesheet" href="../../../app/static/estilo.css">
+<style>
+  /* solo para colocar la hoja (no es estilo de la app) */
+  body { display: block; padding: 32px 36px; }
+  .hoja { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .hoja > .panel { margin: 0; }
+  .ancho { grid-column: 1 / -1; }
+  .estados { display: grid; grid-template-columns: 90px repeat(6, auto); gap: 10px 10px; align-items: center; justify-items: start; }
+  .estados small, .pie-estado { color: var(--tenue); font-size: 11px; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+  .cols > div { display: flex; flex-direction: column; gap: 6px; }
+  .navs { display: grid; grid-template-columns: 220px 1fr; gap: 16px; align-items: start; }
+  .demo-aviso { position: static !important; max-width: none; box-shadow: none; }
+</style>
+</head>
+<body>
+<h1>Componentes y estados</h1>
+<p class="tenue" style="margin:6px 0 20px">APP-14 paso 2 (ENC-138). Todo sale de app/static/estilo.css. Hover, pulsado y foco se fuerzan en la captura con las herramientas del navegador.</p>
+<div class="hoja">
+
+<div class="panel ancho">
+  <h2>Botones</h2><div class="sep"></div>
+  <div class="estados">
+    <span></span><small>Normal</small><small>Hover</small><small>Pulsado</small><small>Foco (teclado)</small><small>Cargando</small><small>Deshabilitado</small>
+    <small>Principal</small>
+    <button class="primario">Masterizar</button><button class="primario" data-f="hover">Masterizar</button><button class="primario" data-f="active">Masterizar</button><button class="primario" data-f="focus-visible">Masterizar</button><button class="primario cargando" disabled>Empezando…</button><button class="primario" disabled>Masterizar</button>
+    <small>Secundario</small>
+    <button>Abrir carpeta</button><button data-f="hover">Abrir carpeta</button><button data-f="active">Abrir carpeta</button><button data-f="focus-visible">Abrir carpeta</button><button class="cargando" disabled>Buscando…</button><button disabled>Abrir carpeta</button>
+    <small>Fantasma</small>
+    <button class="fantasma">Cancelar</button><button class="fantasma" data-f="hover">Cancelar</button><button class="fantasma" data-f="active">Cancelar</button><button class="fantasma" data-f="focus-visible">Cancelar</button><button class="fantasma cargando" disabled>Cargando…</button><button class="fantasma" disabled>Cancelar</button>
+    <small>Peligro</small>
+    <button class="peligro">Borrar idea</button><button class="peligro" data-f="hover">Borrar idea</button><button class="peligro" data-f="active">Borrar idea</button><button class="peligro" data-f="focus-visible">Borrar idea</button><button class="peligro cargando" disabled>Borrando…</button><button class="peligro" disabled>Borrar idea</button>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Campos</h2><div class="sep"></div>
+  <div class="cols">
+    <div><label>Normal<input value="Noche en vela"></label></div>
+    <div><label>Hover<input value="Noche en vela" data-f="hover"></label></div>
+    <div><label>Foco<input value="Escribiendo…" data-f="focus"></label></div>
+    <div><label>Con error<input class="error" aria-invalid="true" placeholder="…o pega un enlace"></label><div class="campo-error">Pega un enlace antes de descargar.</div></div>
+    <div><label>Deshabilitado<input value="—" disabled></label></div>
+    <div><label>Desplegable<select><option>Voz + instrumental</option></select></label></div>
+  </div>
+  <div class="sep"></div>
+  <div class="fila">
+    <label class="interruptor"><input type="checkbox" checked> Igualar loudness</label>
+    <label class="interruptor"><input type="checkbox" data-f="focus-visible"> Con foco</label>
+    <label class="interruptor"><input type="checkbox" disabled> Deshabilitada</label>
+    <input type="range" style="accent-color:var(--acento)">
+  </div>
+  <div class="sep"></div>
+  <textarea style="min-height:70px">- la voz se pierde en el estribillo</textarea>
+</div>
+
+<div class="panel">
+  <h2>Avisos</h2>
+  <div class="caja-aviso ok"><div><b>Hecho</b><span>Máster guardado.</span></div></div>
+  <div class="caja-aviso info"><div><b>Información</b><span>Hay una versión nueva: mira el aviso del menú.</span></div></div>
+  <div class="caja-aviso ojo"><div><b>Ojo</b><span>True Peak −0,6 dBTP: súbelo a −1.</span></div></div>
+  <div class="caja-aviso error"><div><b>Error</b><span>No se pudo leer el WAV.</span></div><div class="acciones"><button class="reintentar">Reintentar</button></div></div>
+  <p class="pie-estado">Flotante (abajo a la derecha), mismos 4 tipos:</p>
+  <div class="aviso demo-aviso ok">Notas guardadas</div>
+</div>
+
+<div class="panel">
+  <h2>Etiquetas</h2><div class="sep"></div>
+  <div class="fila">
+    <span class="etiqueta mix">Máster</span><span class="etiqueta diag">Revisión de mezcla</span><span class="etiqueta pistas">Mezcla por pistas</span><span class="etiqueta">Idea</span>
+    <span class="etiqueta ok">instalada</span><span class="etiqueta ojo">revisar</span><span class="etiqueta mal">falta</span><span class="etiqueta info">nuevo</span>
+    <span class="etiqueta rol" role="button" tabindex="0">Premaster ↻</span><span class="etiqueta rol" role="button" tabindex="0" data-f="hover">Hover ↻</span><span class="etiqueta rol" role="button" tabindex="0" data-f="focus-visible">Foco ↻</span>
+  </div>
+  <div class="sep"></div>
+  <h3>Tabla (fila con hover)</h3>
+  <table><tr><th>Archivo</th><th class="n">LUFS</th><th class="n">TP</th></tr>
+    <tr><td>premaster.wav</td><td class="n">-14.1</td><td class="n">-3.2</td></tr>
+    <tr data-f="hover"><td>master_v3.wav</td><td class="n">-7.2</td><td class="n">-1.0</td></tr>
+    <tr><td>referencia.wav</td><td class="n">-6.9</td><td class="n">-0.9</td></tr></table>
+</div>
+
+<div class="panel">
+  <h2>Paneles y tarjetas</h2><div class="sep"></div>
+  <div class="cols">
+    <div><a class="panel tema" href="#"><span class="etiqueta mix">Máster</span><h3>Normal</h3><div class="progreso"><i style="width:66%"></i></div></a></div>
+    <div><a class="panel tema" href="#" data-f="hover"><span class="etiqueta mix">Máster</span><h3>Hover</h3><div class="progreso"><i style="width:66%"></i></div></a></div>
+    <div><a class="panel tema seleccionado" href="#"><span class="etiqueta mix">Máster</span><h3>Seleccionado</h3><div class="progreso"><i style="width:66%"></i></div></a></div>
+    <div><a class="panel tema" href="#" data-f="focus-visible"><span class="etiqueta mix">Máster</span><h3>Foco</h3><div class="progreso"><i style="width:66%"></i></div></a></div>
+  </div>
+  <div class="sep"></div>
+  <div class="cols">
+    <div class="columna"><div class="col-cab"><b>Mezcla</b><span class="tenue">1</span></div><a class="tarjeta" href="#"><span class="portada vacia mini">N</span><span class="t-txt"><b>Noche en vela</b><small>Máster</small></span></a></div>
+    <div class="columna encima"><div class="col-cab"><b>Arrastrando encima</b><span class="tenue">0</span></div><div class="col-vacia">Arrastra aquí</div></div>
+    <div class="columna"><div class="col-cab"><b>Arrastrando</b><span class="tenue">1</span></div><a class="tarjeta arrastrando" href="#"><span class="portada vacia mini">D</span><span class="t-txt"><b>Demo</b><small>Idea</small></span></a></div>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Navegación</h2><div class="sep"></div>
+  <div class="navs">
+    <nav style="background:var(--lateral);padding:8px;border-radius:10px">
+      <a href="#">Normal</a><a href="#" data-f="hover">Hover</a><a href="#" class="activa">Activa</a><a href="#" data-f="focus-visible">Foco</a>
+    </nav>
+    <div>
+      <div class="pestanas"><button class="activa">Paso a paso</button><button data-f="hover">Hover</button><button data-f="focus-visible">Foco</button><button>Notas</button></div>
+      <div class="segmentos"><button class="activa">Tablero</button><button data-f="hover">Hover</button><button>Lanzamientos</button></div>
+    </div>
+  </div>
+  <div class="sep"></div>
+  <div class="pasos">
+    <button class="paso hecho"><span class="num">✓</span><span class="txt"><b>Hecho</b><small>premaster.wav</small></span></button>
+    <button class="paso actual sel"><span class="num">2</span><span class="txt"><b>Actual</b><small>Seleccionado</small></span></button>
+    <button class="paso" data-f="hover"><span class="num">3</span><span class="txt"><b>Hover</b><small>Pendiente</small></span></button>
+    <button class="paso" data-f="focus-visible"><span class="num">4</span><span class="txt"><b>Foco</b><small>Pendiente</small></span></button>
+  </div>
+</div>
+
+<div class="panel ancho">
+  <h2>Estados de pantalla</h2><div class="sep"></div>
+  <div class="cols" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))">
+    <div><p class="pie-estado">Vacío</p><div class="panel vacio"><h2>Aún no hay temas</h2><p>Empieza con uno de los botones de arriba.</p><button class="primario">Masterizar un tema</button></div></div>
+    <div><p class="pie-estado">Cargando</p><div class="panel"><div class="esqueleto"><i class="titulo"></i><i class="corta"></i><div class="bloques"><i></i></div></div></div></div>
+    <div><p class="pie-estado">Error</p><div class="error-pantalla"><div class="caja-aviso error"><div><b>No se ha podido abrir esta pantalla</b><span>Error 500</span></div><div class="acciones"><button class="reintentar">Reintentar</button></div></div></div></div>
+    <div><p class="pie-estado">Trabajo en curso</p><div class="panel en-curso"><h2>Analizando…</h2><pre class="log">Midiendo premaster.wav…</pre></div>
+      <div class="sep"></div><div class="trabajo">Masterizando · Noche en vela<div class="barra"></div></div></div>
+    <div><p class="pie-estado">Hecho</p><div class="trabajo hecho">Análisis terminado · Noche en vela<div class="barra"></div></div>
+      <div class="sep"></div><div class="caja-aviso ok"><div><b>Análisis terminado</b><span>Noche en vela</span></div></div></div>
+  </div>
+</div>
+
+</div>
+</body>
+</html>

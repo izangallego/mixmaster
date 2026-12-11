@@ -47,6 +47,8 @@
   --letra: "Inter", system-ui, "Segoe UI", Roboto, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, "SF Mono", monospace;
   --radio: 12px;
+  /* forma del icono de «vacío» (solo la forma: el color lo pone --degradado) */
+  --icono-vacio: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 17V7M8 19V5M12 16V8M16 18V6M20 15V9' stroke='black' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -107,19 +109,54 @@ main { padding: 28px 36px 60px; min-width: 0; }
 button, .boton {
   font: inherit; cursor: pointer; border-radius: 8px; padding: 8px 14px;
   border: 1px solid var(--borde); background: var(--panel2); color: var(--texto); text-decoration: none;
-  display: inline-flex; align-items: center; gap: 6px;
+  display: inline-flex; align-items: center; gap: 6px; transition: background .12s, border-color .12s, color .12s;
 }
+/* secundario (el de siempre) */
 button:hover, .boton:hover { border-color: var(--borde-fuerte); background: var(--panel3); }
+button:active, .boton:active { background: var(--panel); border-color: var(--borde-fuerte); }
+/* principal */
 button.primario, .boton.primario { background: var(--acento); color: var(--sobre-acento); border-color: var(--acento); font-weight: 600; }
 button.primario:hover, .boton.primario:hover { background: var(--acento-hover); border-color: var(--acento-hover); }
 button.primario:active, .boton.primario:active { background: var(--acento-pulsado); border-color: var(--acento-pulsado); }
-button:disabled, button:disabled:hover { background: var(--panel2); color: var(--apagado); border-color: var(--borde); cursor: not-allowed; }
+/* fantasma: sin fondo */
+button.fantasma, .boton.fantasma { background: none; border-color: transparent; color: var(--acento-claro); }
+button.fantasma:hover, .boton.fantasma:hover { background: color-mix(in srgb, var(--acento) 12%, transparent); border-color: transparent; }
+button.fantasma:active, .boton.fantasma:active { background: color-mix(in srgb, var(--acento) 20%, transparent); }
+/* peligro: borrar, salir, quitar */
+button.peligro, .boton.peligro { background: color-mix(in srgb, var(--mal) 10%, var(--panel2)); color: var(--mal); border-color: color-mix(in srgb, var(--mal) 45%, var(--borde)); }
+button.peligro:hover, .boton.peligro:hover { background: color-mix(in srgb, var(--mal) 18%, var(--panel2)); border-color: var(--mal); }
+button.peligro:active, .boton.peligro:active { background: color-mix(in srgb, var(--mal) 6%, var(--panel)); border-color: var(--mal); }
+/* deshabilitado (todas las variantes) */
+button:disabled, button:disabled:hover, button:disabled:active, .boton[aria-disabled="true"] {
+  background: var(--panel2); color: var(--apagado); border-color: var(--borde); cursor: not-allowed; box-shadow: none;
+}
+button.fantasma:disabled { background: none; border-color: transparent; }
+/* cargando: ruedita + texto «…ando»; no se puede volver a pulsar */
+button.cargando, button.cargando:disabled { cursor: progress; color: var(--texto-suave); }
+button.primario.cargando, button.primario.cargando:disabled { background: var(--acento-pulsado); border-color: var(--acento-pulsado); color: var(--sobre-acento); }
+button.cargando::before { content: ""; width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: gira .7s linear infinite; }
+@keyframes gira { to { transform: rotate(360deg); } }
+/* foco con teclado: anillo azul visible en todo lo que se puede pulsar */
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--acento-claro); outline-offset: 2px; }
+button:focus-visible, .boton:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--acento-claro); outline-offset: 2px;
+}
 input, select, textarea {
   font: inherit; color: var(--texto); background: var(--fondo); border: 1px solid var(--borde);
-  border-radius: 8px; padding: 8px 10px;
+  border-radius: 8px; padding: 8px 10px; transition: border-color .12s;
 }
+input::placeholder, textarea::placeholder { color: var(--tenue); }
 textarea { width: 100%; min-height: 260px; font-family: var(--mono); font-size: 13px; resize: vertical; }
-input:focus, select:focus, textarea:focus { outline: 2px solid color-mix(in srgb, var(--acento) 50%, transparent); border-color: var(--acento); }
+input:hover, select:hover, textarea:hover { border-color: var(--borde-fuerte); }
+input:focus, select:focus, textarea:focus,
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid color-mix(in srgb, var(--acento) 50%, transparent); outline-offset: 0; border-color: var(--acento); }
+input[type=checkbox]:focus-visible, input[type=radio]:focus-visible, input[type=range]:focus-visible { outline: 2px solid var(--acento-claro); outline-offset: 2px; }
+input:disabled, select:disabled, textarea:disabled { color: var(--apagado); background: var(--panel); border-color: var(--borde); cursor: not-allowed; }
+input.error, select.error, textarea.error, [aria-invalid="true"] { border-color: var(--mal); }
+input.error:focus, textarea.error:focus, [aria-invalid="true"]:focus { outline-color: color-mix(in srgb, var(--mal) 50%, transparent); border-color: var(--mal); }
+.campo-error { color: var(--mal); font-size: 12px; margin-top: 2px; }
+.campo-error::before { content: "⚠ "; }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--tenue); }
 
 .etiqueta { font-size: 11px; padding: 2px 8px; border-radius: 99px; background: var(--panel2); border: 1px solid var(--borde); color: var(--tenue); }
@@ -206,10 +243,7 @@ pre.log { background: var(--fondo-hundido); border: 1px solid var(--borde); bord
 /* visor y aviso */
 .visor { position: fixed; inset: 0; background: var(--velo); display: grid; place-items: center; z-index: 10; cursor: zoom-out; padding: 30px; }
 .visor img { max-width: 100%; max-height: 100%; border-radius: 8px; background: var(--fondo-grafica); }
-.aviso { position: fixed; bottom: 20px; right: 20px; background: var(--panel2); border: 1px solid var(--borde); border-left: 3px solid var(--acento); padding: 12px 16px; border-radius: 8px; max-width: 420px; z-index: 11; box-shadow: var(--sombra-flotante); }
-.aviso.error { border-left-color: var(--mal); }
-.vacio { text-align: center; padding: 40px 20px; color: var(--tenue); }
-.vacio h2 { color: var(--texto); margin-bottom: 6px; }
+.aviso { position: fixed; bottom: 20px; right: 20px; max-width: 420px; z-index: 11; box-shadow: var(--sombra-flotante); margin: 0; }
 
 @media (max-width: 800px) {
   body { grid-template-columns: 1fr; }
@@ -398,3 +432,98 @@ label.opcion input { width: 16px; height: 16px; accent-color: var(--acento); mar
 .estado-sinc:empty { display: none; }
 .pie a { color: inherit; text-decoration: none; }
 .pie a:hover { text-decoration: underline; }
+
+/* ============================================================ componentes y estados (APP-14 paso 2) */
+
+/* avisos: bien, info, ojo y error. Franja de color a la izquierda + icono + texto.
+   Sirven igual dentro de la página (.caja-aviso) que flotando abajo a la derecha (#aviso). */
+.aviso, .caja-aviso {
+  display: flex; gap: 10px; align-items: flex-start; padding: 12px 16px; border-radius: 8px; font-size: 13px;
+  background: var(--panel2); border: 1px solid var(--borde); border-left: 3px solid var(--info); color: var(--texto);
+}
+.caja-aviso { margin: 12px 0; }
+.aviso::before, .caja-aviso::before {
+  flex: none; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; margin-top: 1px;
+  font-size: 11px; font-weight: 700; content: "i"; color: var(--info); background: color-mix(in srgb, var(--info) 20%, transparent);
+}
+.aviso.ok, .caja-aviso.ok { border-left-color: var(--ok); }
+.aviso.ok::before, .caja-aviso.ok::before { content: "✓"; color: var(--ok); background: color-mix(in srgb, var(--ok) 20%, transparent); }
+.aviso.ojo, .caja-aviso.ojo { border-left-color: var(--ojo); }
+.aviso.ojo::before, .caja-aviso.ojo::before { content: "!"; color: var(--ojo); background: color-mix(in srgb, var(--ojo) 20%, transparent); }
+.aviso.error, .caja-aviso.error { border-left-color: var(--mal); }
+.aviso.error::before, .caja-aviso.error::before { content: "✕"; color: var(--mal); background: color-mix(in srgb, var(--mal) 20%, transparent); }
+.caja-aviso .acciones { margin-left: auto; display: flex; gap: 8px; }
+.caja-aviso > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+
+/* etiquetas de estado (además de Máster, Diagnóstico y Pistas) */
+.etiqueta.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--borde)); background: color-mix(in srgb, var(--ok) 8%, transparent); }
+.etiqueta.ojo { color: var(--ojo); border-color: color-mix(in srgb, var(--ojo) 40%, var(--borde)); background: color-mix(in srgb, var(--ojo) 8%, transparent); }
+.etiqueta.mal { color: var(--mal); border-color: color-mix(in srgb, var(--mal) 40%, var(--borde)); background: color-mix(in srgb, var(--mal) 8%, transparent); }
+.etiqueta.info { color: var(--info); border-color: color-mix(in srgb, var(--info) 40%, var(--borde)); background: color-mix(in srgb, var(--info) 8%, transparent); }
+.etiqueta.rol { cursor: pointer; transition: border-color .12s, color .12s; }
+.etiqueta.rol:hover { border-color: var(--borde-fuerte); color: var(--texto); }
+
+/* paneles y tarjetas: normal, hover, seleccionado y arrastrando encima */
+a.panel, .tarjeta, .lanzamiento, .ref, .pista-ab, .opcion { transition: border-color .15s, background .15s, transform .15s, box-shadow .15s; }
+a.panel:hover { border-color: var(--borde-fuerte); background: color-mix(in srgb, var(--panel3) 40%, var(--panel)); }
+.tarjeta:hover { background: var(--panel3); }
+.tarjeta:active { cursor: grabbing; }
+.tarjeta.arrastrando { opacity: .5; border-style: dashed; }
+.ref:hover, .pista-ab:hover { border-color: var(--borde-fuerte); }
+.panel.seleccionado, .ref.activa, .opcion.activa, .pista-ab.activa { border-color: var(--acento); box-shadow: 0 0 0 1px var(--acento) inset; }
+.col-vacia { display: grid; place-items: center; flex: 1; min-height: 70px; border: 1.5px dashed var(--borde); border-radius: 9px; color: var(--apagado); font-size: 12px; }
+.columna.encima .col-vacia { border-color: var(--acento); color: var(--acento-claro); }
+
+/* navegación: menú lateral, pestañas, segmentos y pasos */
+nav a:active { background: var(--panel3); }
+.pestanas button:hover { color: var(--texto); background: none; border-bottom-color: var(--borde-fuerte); }
+.pestanas button.activa:hover { border-bottom-color: var(--acento); }
+.pestanas button:focus-visible { outline-offset: -2px; border-radius: 6px 6px 0 0; }
+.segmentos button:hover { color: var(--texto); background: color-mix(in srgb, var(--panel3) 60%, transparent); }
+.segmentos button.activa:hover { background: var(--panel2); }
+.paso { transition: border-color .15s, background .15s; }
+.paso:hover { border-color: var(--borde-fuerte); background: var(--panel2); }
+.paso.sel:hover { border-color: var(--acento); }
+.paso:active { background: var(--panel3); }
+.enlace-sig:hover { background: color-mix(in srgb, var(--acento) 12%, transparent); border-color: var(--acento); }
+
+/* tablas: fila que resalta al pasar el ratón */
+tr:hover > td { background: color-mix(in srgb, var(--panel3) 45%, transparent); }
+th { text-transform: none; letter-spacing: .01em; }
+
+/* zona de soltar audio y portada: se pueden usar con teclado */
+.zona input, .portada-zona input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.zona { position: relative; }
+.zona:focus-within, .portada-zona:focus-within .portada { outline: 2px solid var(--acento-claro); outline-offset: 2px; }
+.check:focus-within, .tarea:focus-within, label.opcion:focus-within { outline: 2px solid var(--acento-claro); outline-offset: 2px; border-radius: 8px; }
+
+/* ---------------- estados de pantalla */
+
+/* vacío: título + frase + botón para empezar */
+.vacio { text-align: center; padding: 44px 20px; color: var(--tenue); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.vacio::before { content: ""; width: 40px; height: 40px; margin-bottom: 6px; background: var(--degradado);
+  -webkit-mask: var(--icono-vacio) center / contain no-repeat; mask: var(--icono-vacio) center / contain no-repeat; }
+.vacio h2 { color: var(--texto); margin: 0; }
+.vacio p { margin: 0; max-width: 460px; }
+.vacio .boton, .vacio button { margin-top: 10px; }
+
+/* cargando: barras grises «esqueleto» en vez de pantalla en blanco */
+.esqueleto { display: grid; gap: 14px; }
+.esqueleto i { display: block; height: 14px; border-radius: 6px; background: linear-gradient(90deg, var(--panel2) 0%, var(--panel3) 50%, var(--panel2) 100%); background-size: 200% 100%; animation: brillo 1.3s ease-in-out infinite; }
+.esqueleto .titulo { height: 26px; width: 38%; }
+.esqueleto .corta { width: 60%; }
+.esqueleto .bloques { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin-top: 10px; }
+.esqueleto .bloques i { height: 120px; border-radius: var(--radio); }
+@keyframes brillo { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+
+/* error de pantalla: aviso rojo con «Reintentar» */
+.error-pantalla { max-width: 640px; }
+.error-pantalla .caja-aviso { margin: 0; }
+
+/* trabajo en curso dentro de un panel: barra con degradado; hecho: verde */
+.en-curso h2::after { content: ""; display: inline-block; width: 10px; height: 10px; margin-left: 8px; border-radius: 50%; border: 2px solid var(--acento-claro); border-right-color: transparent; animation: gira .8s linear infinite; vertical-align: middle; }
+
+/* menos movimiento si el sistema lo pide */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; }
+}

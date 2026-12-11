@@ -27,14 +27,52 @@ const fecha = t => new Date(t * 1000).toLocaleString("es-ES", { day: "2-digit", 
 const duracion = s => (s == null ? "—" : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`);
 const mb = b => `${(b / 1048576).toFixed(1)} MB`;
 
-function aviso(texto, error = false) {
+// Aviso flotante. tipo: "ok" (por defecto), "info", "ojo" o "error" (true también vale como error).
+function aviso(texto, tipo = "ok") {
+  if (tipo === true) tipo = "error";
+  if (tipo === false) tipo = "ok";
   const el = $("#aviso");
   el.textContent = texto;
-  el.className = "aviso" + (error ? " error" : "");
+  el.className = "aviso " + tipo;
+  el.setAttribute("role", tipo === "error" ? "alert" : "status");
   el.hidden = false;
   clearTimeout(aviso.t);
-  aviso.t = setTimeout(() => (el.hidden = true), error ? 7000 : 3500);
+  aviso.t = setTimeout(() => (el.hidden = true), tipo === "error" ? 7000 : 3500);
 }
+
+// ------------------------------------------------------------ componentes y estados
+
+// Botón ocupado mientras dura una acción: ruedita, texto «…ando» y no se puede volver a pulsar.
+function accion(boton, fn, textoCargando) {
+  if (!boton) return;
+  boton.onclick = async e => {
+    if (boton.classList.contains("cargando")) return;
+    const antes = boton.innerHTML;
+    boton.classList.add("cargando"); boton.disabled = true; boton.setAttribute("aria-busy", "true");
+    if (textoCargando) boton.textContent = textoCargando;
+    try { await fn(e); }
+    finally {
+      if (boton.isConnected) { boton.classList.remove("cargando"); boton.disabled = false; boton.removeAttribute("aria-busy"); boton.innerHTML = antes; }
+    }
+  };
+}
+
+// Estado vacío: título + frase + (opcional) botón para empezar.
+const vacio = (titulo, texto, boton = "") => `<div class="panel vacio"><h2>${titulo}</h2>${texto ? `<p>${texto}</p>` : ""}${boton}</div>`;
+
+// Estado cargando: barras grises en vez de pantalla en blanco.
+const cargando = () => `<div class="esqueleto" aria-busy="true" aria-label="Cargando"><i class="titulo"></i><i class="corta"></i><div class="bloques"><i></i><i></i><i></i></div></div>`;
+
+// Estado error: aviso rojo con «Reintentar».
+const errorPantalla = (texto, titulo = "Algo ha fallado") => `<div class="error-pantalla"><div class="caja-aviso error" role="alert">
+  <div><b>${titulo}</b><span>${esc(texto)}</span></div><div class="acciones"><button class="reintentar">Reintentar</button></div></div></div>`;
+document.addEventListener("click", e => { if (e.target.closest(".reintentar")) router(); });
+
+// Lo que no es un botón pero se pulsa (role="button") también va con Intro y espacio.
+document.addEventListener("keydown", e => {
+  const el = e.target.closest?.('[role="button"]');
+  if (el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); el.click(); }
+});
 
 function md(texto) {
   // Markdown mínimo para COMPARACION.md
@@ -116,7 +154,7 @@ function bloqueArchivo(m, t) {
   return `<div class="panel archivo">
     <div class="archivo-cab">
       <h2>${esc(m.nombre)}</h2>
-      <span class="etiqueta rol" data-nombre="${esc(m.nombre)}" title="Cambiar con qué rangos se evalúa">${ROLES[rol]} ↻</span>
+      <span class="etiqueta rol" role="button" tabindex="0" data-nombre="${esc(m.nombre)}" title="Cambiar con qué rangos se evalúa">${ROLES[rol]} ↻</span>
       <span class="tenue mono">${duracion(m.duracion)} · ${m.sample_rate ? m.sample_rate / 1000 + " kHz" : ""}</span>
     </div>
     ${listaVeredicto(veredicto(m, rol))}
@@ -215,9 +253,16 @@ function activarAnadir(raizEl, alTerminar) {
     zona.ondragover = e => { e.preventDefault(); zona.classList.add("encima"); };
     zona.ondragleave = () => zona.classList.remove("encima");
     zona.ondrop = e => { e.preventDefault(); zona.classList.remove("encima"); subir(e.dataTransfer.files); };
+    const campo = $(".url", p);
     const bajar = async () => {
-      const url = $(".url", p).value.trim();
-      if (!url) return aviso("Pega un enlace", true);
+      const url = campo.value.trim();
+      $(".campo-error", p)?.remove();
+      if (!url) {
+        campo.classList.add("error"); campo.setAttribute("aria-invalid", "true");
+        campo.closest(".fila").insertAdjacentHTML("afterend", `<div class="campo-error">Pega un enlace antes de descargar.</div>`);
+        return campo.focus();
+      }
+      campo.classList.remove("error"); campo.removeAttribute("aria-invalid");
       try {
         const t = await api("/api/enlace", { method: "POST", body: { destino, url } });
         log.hidden = false; log.dataset.log = t.id; log.textContent = "Empezando…";
@@ -225,8 +270,9 @@ function activarAnadir(raizEl, alTerminar) {
         vigilar(t, act => { if (act.estado === "hecho") setTimeout(alTerminar, 1500); });
       } catch (e) { aviso(e.message, true); }
     };
-    $(".bajar", p).onclick = bajar;
-    $(".url", p).onkeydown = e => { if (e.key === "Enter") bajar(); };
+    accion($(".bajar", p), bajar, "Empezando…");
+    campo.onkeydown = e => { if (e.key === "Enter") $(".bajar", p).click(); };
+    campo.oninput = () => { campo.classList.remove("error"); campo.removeAttribute("aria-invalid"); $(".campo-error", p)?.remove(); };
   });
 }
 
@@ -357,7 +403,7 @@ async function vistaTemas() {
         <div class="progreso"><i style="width:${Math.round(progreso(t) * 100)}%"></i></div>
         <div class="contadores"><span>${estadoTxt(t)}</span><span class="tenue">${fecha(t.modificado)}</span></div>
       </a>`).join("")}</div>`
-      : `<div class="panel vacio"><h2>Aún no hay temas</h2>Empieza con uno de los dos botones de arriba.</div>`}`;
+      : vacio("Aún no hay temas", "Empieza con uno de los tres botones de arriba: masterizar, revisar una mezcla o mezclar por pistas.")}`;
   let tipo = "Mix";
   vista.querySelectorAll(".opcion").forEach(b => (b.onclick = () => {
     tipo = b.dataset.tipo;
@@ -369,14 +415,14 @@ async function vistaTemas() {
   $("#nt-cancelar").onclick = () => { $("#nt").hidden = true; vista.querySelectorAll(".opcion").forEach(x => x.classList.remove("activa")); };
   const crear = async () => {
     const nombre = $("#nt-nombre").value.trim();
-    if (!nombre) return aviso("Ponle nombre al tema", true);
+    if (!nombre) return aviso("Ponle nombre al tema", "ojo");
     try {
       const t = await api("/api/temas", { method: "POST", body: { tipo, nombre } });
       location.hash = `#/tema/${encodeURIComponent(t.tipo)}/${encodeURIComponent(t.nombre)}`;
     } catch (e) { aviso(e.message, true); }
   };
-  $("#nt-crear").onclick = crear;
-  $("#nt-nombre").onkeydown = e => { if (e.key === "Enter") crear(); };
+  accion($("#nt-crear"), crear, "Creando…");
+  $("#nt-nombre").onkeydown = e => { if (e.key === "Enter") $("#nt-crear").click(); };
 }
 
 // ------------------------------------------------------------ tema
@@ -599,14 +645,13 @@ const PASOS_ACTIVAR = {
     const s = $("#g-pre", caja);
     if (s) s.onchange = () => { localStorage.setItem("pre:" + t.carpeta, s.value); recargar(t)(); };
   },
-  analizar: (caja, t) => { const b = $("#g-analizar", caja); if (b) b.onclick = () => lanzarAnalisis(t); },
+  analizar: (caja, t) => accion($("#g-analizar", caja), () => lanzarAnalisis(t), "Empezando…"),
   referencia: (caja, t) => {
     caja.querySelectorAll("input[name=ref]").forEach(i => (i.onchange = () => { localStorage.setItem("ref:" + t.carpeta, i.value); recargar(t)(); }));
     activarAnadir(caja, recargar(t));
   },
   masterizar: (caja, t) => {
-    const b = $("#g-master", caja);
-    if (b) b.onclick = async () => {
+    accion($("#g-master", caja), async () => {
       const ref = refElegida(t);
       localStorage.setItem("ref:" + t.carpeta, ref.ruta);
       try {
@@ -614,15 +659,15 @@ const PASOS_ACTIVAR = {
         vigilar(tr, recargar(t));
         recargar(t)();
       } catch (e) { aviso(e.message, true); }
-    };
+    }, "Empezando…");
   },
   notas: (caja, t) => {
-    $("#g-guardar-notas", caja).onclick = async () => {
+    accion($("#g-guardar-notas", caja), async () => {
       try {
         await api(`/api/tema/${encodeURIComponent(t.tipo)}/${encodeURIComponent(t.nombre)}/notas`, { method: "PUT", body: { texto: $("#g-notas", caja).value } });
         aviso("Notas guardadas"); recargar(t)();
       } catch (e) { aviso(e.message, true); }
-    };
+    }, "Guardando…");
   },
   claude: (caja, t) => { const a = $("#g-paquete", caja); if (a) a.onclick = () => { localStorage.setItem("paq:" + t.carpeta, "1"); setTimeout(recargar(t), 800); }; },
   repetir: (caja, t) => activarAnadir(caja, recargar(t)),
@@ -729,13 +774,13 @@ function pMapa(c, t) {
   if (!t.mapas.length && !tr) {
     c.innerHTML = `<div class="panel vacio"><h2>Sin mapa todavía</h2><p>Analiza todas las pistas juntas: volúmenes, choques entre pistas y avisos de exportación.</p>
       <button class="primario" id="m-lanzar" ${t.wavs.length > 1 ? "" : "disabled"}>Hacer el mapa</button></div>`;
-    $("#m-lanzar", c).onclick = () => lanzarMapa(t);
+    accion($("#m-lanzar", c), () => lanzarMapa(t), "Empezando…");
     return;
   }
   const sel = c.dataset.sel && t.mapas.find(a => a.carpeta === c.dataset.sel) ? c.dataset.sel : t.mapas.at(-1)?.carpeta;
   const m = t.mapas.find(x => x.carpeta === sel);
   c.innerHTML = `
-    ${tr ? `<div class="panel"><h2>Haciendo el mapa…</h2><pre class="log" data-log="${tr.id}">${esc(tr.log.join("\n"))}</pre></div>` : ""}
+    ${tr ? `<div class="panel en-curso"><h2>Haciendo el mapa…</h2><pre class="log" data-log="${tr.id}">${esc(tr.log.join("\n"))}</pre></div>` : ""}
     ${m ? `<div class="fila"><select id="ver">${t.mapas.map(x => `<option value="${esc(x.carpeta)}" ${x.carpeta === sel ? "selected" : ""}>${esc(x.nombre.replace("mapa_pistas_", "Mapa "))} · ${fecha(x.fecha)}</option>`).join("")}</select>
       <button id="m-lanzar">Hacer el mapa otra vez</button>
       ${m.md ? `<a class="boton" href="${archivoUrl(m.md)}" download>Descargar MAPA.md (para Claude)</a>` : ""}</div>
@@ -757,7 +802,7 @@ function pMapa(c, t) {
             <p>${esc(ch.consejo)}</p></div>`).join("")}</div>` : `<p class="hecho-txt">✓ No hay choques fuertes.</p>`}
       </div>` : ""}`;
   if ($("#ver", c)) $("#ver", c).onchange = e => { c.dataset.sel = e.target.value; pMapa(c, t); };
-  if ($("#m-lanzar", c)) $("#m-lanzar", c).onclick = () => lanzarMapa(t);
+  accion($("#m-lanzar", c), () => lanzarMapa(t), "Empezando…");
 }
 
 document.addEventListener("click", e => {
@@ -776,10 +821,10 @@ function pArchivos(c, t) {
       <p class="tenue">Pulsa en el tipo de cada archivo para cambiarlo: así la app sabe con qué valores compararlo.</p>
       ${t.wavs.length ? `<table><tr><th>Archivo</th><th>Tipo</th><th class="n">Duración</th><th class="n">Formato</th><th class="n">Tamaño</th><th></th></tr>
         ${t.wavs.map(w => `<tr><td>${esc(w.nombre)}${w === pre && t.tipo !== "Pistas" ? ` <span class="etiqueta mix">${t.tipo === "Mix" ? "premaster" : "mezcla"}</span>` : ""}</td>
-          <td><span class="etiqueta rol" data-nombre="${esc(sinWav(w.nombre))}">${ROLES[rolDe(sinWav(w.nombre), t)]} ↻</span></td>
+          <td><span class="etiqueta rol" role="button" tabindex="0" data-nombre="${esc(sinWav(w.nombre))}" title="Cambiar con qué rangos se evalúa">${ROLES[rolDe(sinWav(w.nombre), t)]} ↻</span></td>
           <td class="n">${duracion(w.duracion)}</td><td class="n">${w.sample_rate ? w.sample_rate / 1000 + " kHz" : ""} ${esc(w.formato || "")}</td><td class="n">${mb(w.tamano)}</td>
           <td><audio controls preload="none" src="${archivoUrl(w.ruta)}" style="height:30px"></audio></td></tr>`).join("")}</table>`
-      : `<div class="vacio">Todavía no hay audio.</div>`}
+      : `<div class="vacio"><h2>Todavía no hay audio</h2><p>Añádelo en el recuadro de abajo: archivos o un enlace.</p></div>`}
       ${t.otros.length ? `<p class="tenue">Otros archivos: ${t.otros.map(esc).join(", ")}</p>` : ""}
     </div>
     ${panelAnadir(t.carpeta, "Añadir audio", "Premaster, pistas sueltas o un máster de Ozone para comparar. Si el nombre ya existe, se guarda como «(2)».")}`;
@@ -791,20 +836,20 @@ function pAnalisis(c, t) {
   if (!t.analisis.length && !tr) {
     c.innerHTML = `<div class="panel vacio"><h2>Sin análisis todavía</h2><p>Mide volumen, picos, dinámica y reparto de frecuencias de cada archivo del tema.</p>
       <button class="primario" id="a-lanzar" ${t.wavs.length ? "" : "disabled"}>Analizar</button></div>`;
-    $("#a-lanzar", c).onclick = () => lanzarAnalisis(t);
+    accion($("#a-lanzar", c), () => lanzarAnalisis(t), "Empezando…");
     return;
   }
   const sel = c.dataset.sel && t.analisis.find(a => a.carpeta === c.dataset.sel) ? c.dataset.sel : t.analisis.at(-1)?.carpeta;
   const a = t.analisis.find(x => x.carpeta === sel);
   c.innerHTML = `
-    ${tr ? `<div class="panel"><h2>Analizando…</h2><pre class="log" data-log="${tr.id}">${esc(tr.log.join("\n"))}</pre></div>` : ""}
+    ${tr ? `<div class="panel en-curso"><h2>Analizando…</h2><pre class="log" data-log="${tr.id}">${esc(tr.log.join("\n"))}</pre></div>` : ""}
     ${a ? `<div class="fila"><select id="ver">${t.analisis.map(x => `<option value="${esc(x.carpeta)}" ${x.carpeta === sel ? "selected" : ""}>${esc(x.nombre.replace("analisis_salida_", "Análisis "))} · ${fecha(x.fecha)}</option>`).join("")}</select>
       <button id="a-lanzar">Analizar otra vez</button>
       ${a.resumen ? `<button id="ver-resumen">Ver texto completo</button>` : ""}</div><pre class="log" id="resumen-txt" hidden></pre>
       ${a.medidas.map(m => bloqueArchivo(m, t)).join("")}
       ${glosario()}` : ""}`;
   if ($("#ver", c)) $("#ver", c).onchange = e => { c.dataset.sel = e.target.value; pAnalisis(c, t); };
-  if ($("#a-lanzar", c)) $("#a-lanzar", c).onclick = () => lanzarAnalisis(t);
+  accion($("#a-lanzar", c), () => lanzarAnalisis(t), "Empezando…");
   if ($("#ver-resumen", c)) $("#ver-resumen", c).onclick = async () => {
     const pre = $("#resumen-txt", c);
     if (pre.hidden) pre.textContent = await fetch(archivoUrl(a.resumen)).then(r => r.text());
@@ -901,14 +946,14 @@ async function pComparar(c, t) {
       <p class="tenue">Sin igualar, siempre gana el que suena más fuerte. Elige hasta 4 archivos; la app baja los más fuertes hasta el más flojo y cambia entre ellos sin cortar (teclas 1–4, espacio para reproducir).</p>
       <div class="candidatos">${candidatos.map(x => `<label><input type="checkbox" value="${esc(x.ruta)}" ${marcados.has(x.ruta) ? "checked" : ""}> ${esc(x.nombre)}</label>`).join("") || `<span class="tenue">No hay audio en este tema.</span>`}</div>
       <div class="sep"></div>
-      <button class="primario" id="ab-cargar">Cargar</button>
+      <button class="primario" id="ab-cargar" ${candidatos.length ? "" : "disabled"}>Cargar</button>
     </div>
     <div id="ab"></div>`;
-  $("#ab-cargar", c).onclick = async () => {
+  accion($("#ab-cargar", c), async () => {
     const rutas = [...c.querySelectorAll(".candidatos input:checked")].map(i => i.value).slice(0, 4);
     if (rutas.length < 1) return aviso("Elige al menos un archivo", true);
     const caja = $("#ab", c);
-    caja.innerHTML = `<div class="panel"><p class="tenue">Midiendo y cargando audio…</p></div>`;
+    caja.innerHTML = `<div class="panel">${cargando()}<p class="tenue">Midiendo y cargando audio…</p></div>`;
     AB.ctx = AB.ctx || new AudioContext();
     try {
       AB.pistas = await Promise.all(rutas.map(async ruta => {
@@ -918,11 +963,11 @@ async function pComparar(c, t) {
         ]);
         return { ruta, nombre: candidatos.find(x => x.ruta === ruta).nombre, lufs: m.lufs, tp: m.true_peak, buffer: buf };
       }));
-    } catch (e) { caja.innerHTML = ""; return aviso("No se pudo cargar: " + e.message, true); }
+    } catch (e) { caja.innerHTML = errorPantalla(e.message, "No se pudo cargar el audio"); $(".reintentar", caja).onclick = ev => { ev.stopPropagation(); $("#ab-cargar", c).click(); }; return; }
     AB.activa = 0; AB.offset = 0;
     localStorage.setItem("cmp:" + t.carpeta, "1");
     pintarAB(caja);
-  };
+  }, "Cargando…");
 }
 
 function pintarAB(caja) {
@@ -997,10 +1042,10 @@ function pVersiones(c, t) {
 function pNotas(c, t) {
   c.innerHTML = `<div class="panel"><h2>Tus notas</h2><p class="tenue">Lo que oyes manda: los datos solo localizan la causa. Se guardan en notas.txt y van en el paquete para Claude.</p>
     <textarea id="notas">${esc(t.notas)}</textarea><div class="sep"></div><button class="primario" id="g-notas">Guardar notas</button></div>`;
-  $("#g-notas", c).onclick = async () => {
+  accion($("#g-notas", c), async () => {
     try { await api(`/api/tema/${encodeURIComponent(t.tipo)}/${encodeURIComponent(t.nombre)}/notas`, { method: "PUT", body: { texto: $("#notas", c).value } }); aviso("Notas guardadas"); }
     catch (e) { aviso(e.message, true); }
-  };
+  }, "Guardando…");
 }
 
 async function vistaReferencias() {
@@ -1022,7 +1067,7 @@ async function vistaReferencias() {
   activarAnadir(vista, vistaReferencias);
   const b = $("#medir-todo");
   if (b) b.onclick = async () => {
-    b.disabled = true; b.textContent = "Midiendo…";
+    b.disabled = true; b.classList.add("cargando"); b.textContent = "Midiendo…";
     for (const [i, r] of refs.entries()) {
       try {
         const m = await api(`/api/medir?ruta=${encodeURIComponent(r.ruta)}`);
@@ -1030,7 +1075,7 @@ async function vistaReferencias() {
         for (const k of ["lufs", "true_peak", "lra", "crest"]) fila.querySelector(`[data-k="${k}"]`).textContent = fmt(m[k]);
       } catch (e) { aviso(e.message, true); }
     }
-    b.textContent = "Medidas listas";
+    b.classList.remove("cargando"); b.textContent = "Medidas listas";
   };
 }
 
@@ -1068,27 +1113,27 @@ function vistaAjustes() {
       <p class="tenue">Donde están Diagnostico, Mix, Pistas y Referencias.</p>
       <div class="fila"><input id="raiz" value="${esc(e.raiz)}" style="flex:1;min-width:300px"><button class="primario" id="g-raiz">Guardar</button></div>
       <div class="sep"></div>
-      <table>${["Diagnostico", "Mix", "Pistas", "Referencias"].map(c => `<tr><td>${c}</td><td>${e.carpetas[c] ? '<span class="sube">existe</span>' : '<span class="baja">falta</span>'}</td></tr>`).join("")}</table>
+      <table>${["Diagnostico", "Mix", "Pistas", "Referencias"].map(c => `<tr><td>${c}</td><td>${e.carpetas[c] ? '<span class="etiqueta ok">existe</span>' : '<span class="etiqueta mal">falta</span>'}</td></tr>`).join("")}</table>
       ${Object.values(e.carpetas).some(v => !v) && e.existe ? `<div class="sep"></div><button id="preparar">Crear las carpetas que faltan</button>` : ""}
     </div>
     <div class="panel">
       <h2>Dependencias de Python</h2>
-      <table>${Object.entries(e.dependencias).map(([k, v]) => `<tr><td class="mono">${k}</td><td>${v ? '<span class="sube">instalada</span>' : '<span class="baja">falta</span>'}</td></tr>`).join("")}</table>
+      <table>${Object.entries(e.dependencias).map(([k, v]) => `<tr><td class="mono">${k}</td><td>${v ? '<span class="etiqueta ok">instalada</span>' : '<span class="etiqueta mal">falta</span>'}</td></tr>`).join("")}</table>
       ${Object.values(e.dependencias).some(v => !v) ? `<p class="tenue">Cierra la app y vuelve a abrir <span class="mono">iniciar.bat</span>: instala lo que falte.</p>` : ""}
     </div>`;
-  $("#buscar-act").onclick = async () => {
-    const b = $("#buscar-act"); b.disabled = true; b.textContent = "Buscando…";
+  accion($("#buscar-act"), async () => {
     const d = await comprobarActualizacion(true);
-    b.disabled = false; b.textContent = "Buscar actualizaciones";
     if (d.error) aviso(d.error, true);
     else if (!d.disponible) aviso(`Ya tienes la última versión (${d.actual})`);
-    else aviso("Hay una versión nueva: mira el aviso del menú de la izquierda");
-  };
-  $("#g-raiz").onclick = async () => {
+    else aviso("Hay una versión nueva: mira el aviso del menú de la izquierda", "info");
+  }, "Buscando…");
+  accion($("#g-raiz"), async () => {
     try { ESTADO = await api("/api/config", { method: "POST", body: { raiz: $("#raiz").value } }); aviso("Carpeta guardada"); vistaAjustes(); }
     catch (er) { aviso(er.message, true); }
-  };
-  if ($("#preparar")) $("#preparar").onclick = async () => { ESTADO = await api("/api/preparar", { method: "POST" }); vistaAjustes(); };
+  }, "Guardando…");
+  accion($("#preparar"), async () => {
+    try { ESTADO = await api("/api/preparar", { method: "POST" }); vistaAjustes(); } catch (er) { aviso(er.message, true); }
+  }, "Creando…");
 }
 
 // ------------------------------------------------------------ catálogo y lanzamientos
@@ -1173,13 +1218,13 @@ async function vistaCatalogo() {
       location.hash = fichaUrl(f);
     } catch (e) { aviso(e.message, true); }
   };
-  $("#ni-crear").onclick = crear;
-  $("#ni-titulo").onkeydown = e => { if (e.key === "Enter") crear(); };
+  accion($("#ni-crear"), crear, "Añadiendo…");
+  $("#ni-titulo").onkeydown = e => { if (e.key === "Enter") $("#ni-crear").click(); };
   (modoCatalogo === "tablero" ? pintarTablero : pintarCalendario)($("#cat"), fichas, c);
 }
 
 function pintarTablero(caja, fichas, c) {
-  caja.innerHTML = `<div class="tablero">${c.estados.map(e => {
+  caja.innerHTML = `${fichas.length ? "" : vacio("Tu catálogo está vacío", "Añade una idea con «+ Nueva idea» o crea un tema en «Mis temas»: aparecerá aquí solo.")}<div class="tablero">${c.estados.map(e => {
     const col = fichas.filter(f => f.estado === e).sort((a, b) => (a.fecha || "9").localeCompare(b.fecha || "9"));
     return `<div class="columna" data-estado="${e}">
       <div class="col-cab"><b>${NOMBRE_ESTADO[e]}</b><span class="tenue">${col.length}</span></div>
@@ -1188,10 +1233,13 @@ function pintarTablero(caja, fichas, c) {
         ${portada(f, "mini")}
         <span class="t-txt"><b>${esc(f.titulo)}</b>
           <small>${f.fecha ? `${fechaCorta(dia(f.fecha))} · ` : ""}${f.tema ? TIPO_TXT[f.tema.tipo] : "Idea"}</small>
-          ${f.fecha && e !== "publicado" ? `<small>${siguienteTarea(f)}</small>` : ""}</span></a>`).join("")}
+          ${f.fecha && e !== "publicado" ? `<small>${siguienteTarea(f)}</small>` : ""}</span></a>`).join("") || `<div class="col-vacia">Arrastra aquí</div>`}
     </div>`;
   }).join("")}</div>`;
-  caja.querySelectorAll(".tarjeta").forEach(t => (t.ondragstart = ev => ev.dataTransfer.setData("text/plain", t.dataset.id)));
+  caja.querySelectorAll(".tarjeta").forEach(t => {
+    t.ondragstart = ev => { ev.dataTransfer.setData("text/plain", t.dataset.id); t.classList.add("arrastrando"); };
+    t.ondragend = () => t.classList.remove("arrastrando");
+  });
   caja.querySelectorAll(".columna").forEach(col => {
     col.ondragover = ev => { ev.preventDefault(); col.classList.add("encima"); };
     col.ondragleave = () => col.classList.remove("encima");
@@ -1226,7 +1274,7 @@ function pintarCalendario(caja, fichas) {
         </div>
         <div class="cuenta-atras"><b>${n > 0 ? n : n === 0 ? "¡Hoy!" : "Fuera"}</b><small>${n > 0 ? (n === 1 ? "día" : "días") : n < 0 ? cuenta(n) : "sale hoy"}</small></div>
       </a>`;
-    }).join("") : `<div class="panel vacio"><h2>No hay lanzamientos con fecha</h2>Abre un tema del catálogo y ponle fecha de salida: aquí verás la cuenta atrás y qué hacer cada semana.</div>`}
+    }).join("") : vacio("No hay lanzamientos con fecha", "Abre un tema del catálogo y ponle fecha de salida: aquí verás la cuenta atrás y qué hacer cada semana.")}
     ${sinFecha.length ? `<h3 class="sub">Listos para ponerles fecha</h3><div class="fila">${sinFecha.map(f => `<a class="boton" href="${fichaUrl(f)}">${esc(f.titulo)}</a>`).join("")}</div>` : ""}
     ${pasados.length ? `<h3 class="sub">Ya publicados</h3><div class="fila">${pasados.map(f => `<a class="boton" href="${fichaUrl(f)}">${esc(f.titulo)} · ${fechaCorta(dia(f.fecha))}</a>`).join("")}</div>` : ""}`;
 }
@@ -1270,7 +1318,7 @@ async function vistaFicha(id) {
       <a href="#/catalogo" class="tenue" style="text-decoration:none">← Catálogo</a>
       <div class="acciones">
         ${f.tema ? `<a class="boton" href="#/tema/${encodeURIComponent(f.tema.tipo)}/${encodeURIComponent(f.tema.nombre)}">Abrir el tema en MixMaster</a>` : ""}
-        <button id="quitar">${f.tema ? "Ocultar del catálogo" : "Borrar idea"}</button>
+        <button id="quitar" class="peligro">${f.tema ? "Ocultar del catálogo" : "Borrar idea"}</button>
       </div>
     </div>
     <div class="ficha-cab">
@@ -1388,7 +1436,7 @@ async function vistaSeparar() {
         <td><audio controls preload="none" src="${archivoUrl(o.ruta)}" style="height:30px"></audio></td>
         <td><button class="primario" data-sep="${esc(o.ruta)}" ${d.disponible ? "" : "disabled"}>Separar</button></td></tr>`).join("")}</table>
     </div>` : ""}
-    ${enCurso.map(t => `<div class="panel"><h2>Separando ${esc(t.tema.split("/").at(-1))}…</h2><pre class="log" data-log="${t.id}">${esc(t.log.join("\n"))}</pre></div>`).join("")}
+    ${enCurso.map(t => `<div class="panel en-curso"><h2>Separando ${esc(t.tema.split("/").at(-1))}…</h2><pre class="log" data-log="${t.id}">${esc(t.log.join("\n"))}</pre></div>`).join("")}
     ${d.resultados.length ? `<h2 class="sub">Pistas separadas</h2>${d.resultados.map(r => `
       <div class="panel separada">
         <div class="fila"><h2>${esc(r.nombre)}</h2><span class="tenue">${fecha(r.fecha)}</span>
@@ -1462,15 +1510,15 @@ async function vistaCuentas() {
     const datos = Object.fromEntries([...vista.querySelectorAll("[data-c]")].map(i => [i.dataset.c, i.value.trim()]));
     try { await api("/api/cuentas", { method: "PUT", body: { cuentas: datos } }); aviso("Guardado"); vistaCuentas(); } catch (e) { aviso(e.message, true); }
   }));
-  $("#g-clave").onclick = async () => {
+  accion($("#g-clave"), async () => {
     const datos = Object.fromEntries([...vista.querySelectorAll("[data-c]")].map(i => [i.dataset.c, i.value.trim()]));
     try { await api("/api/cuentas", { method: "PUT", body: { cuentas: datos, clave_youtube: $("#clave-yt").value } }); aviso("Clave guardada"); vistaCuentas(); }
     catch (e) { aviso(e.message, true); }
-  };
+  }, "Guardando…");
   const caja = $("#yt");
   if (!cuentas.youtube) return;
-  if (!hay_clave_youtube) { caja.innerHTML = `<div class="panel vacio"><h2>YouTube</h2>Añade la clave (en «Números de YouTube») para ver tus suscriptores y visitas.</div>`; return; }
-  caja.innerHTML = `<div class="panel"><p class="tenue">Cargando YouTube…</p></div>`;
+  if (!hay_clave_youtube) { caja.innerHTML = vacio("YouTube", "Añade la clave (en «Números de YouTube») para ver tus suscriptores y visitas."); return; }
+  caja.innerHTML = `<div class="panel">${cargando()}</div>`;
   try {
     const y = await api("/api/youtube");
     const h = y.historial;
@@ -1487,7 +1535,7 @@ async function vistaCuentas() {
       <div class="videos">${y.ultimos.map(v => `<a class="video" href="https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}" target="_blank">
         <img src="${esc(v.miniatura)}" alt=""><span><b>${esc(v.titulo)}</b><small>${miles(v.visitas)} visitas · ${miles(v.likes)} likes · ${fechaCorta(dia(v.fecha))}</small></span></a>`).join("")}</div>
     </div>`;
-  } catch (e) { caja.innerHTML = `<div class="panel vacio"><h2>YouTube</h2>${esc(e.message)}</div>`; }
+  } catch (e) { caja.innerHTML = errorPantalla(e.message, "No se han podido leer los números de YouTube"); $(".reintentar", caja).onclick = ev => { ev.stopPropagation(); vistaCuentas(); }; }
 }
 
 // ------------------------------------------------------------ actualización automática
@@ -1610,7 +1658,7 @@ async function vistaNube() {
         ${p.errores && p.errores.length ? `<details class="mas"><summary>${p.errores.length} archivo(s) no se pudieron sincronizar</summary><pre class="log">${esc(p.errores.slice(0, 30).join("\n"))}</pre></details>` : ""}
         <div class="acciones">
           <button class="primario" id="b-sinc" ${p.activo ? "disabled" : ""}>Sincronizar ahora</button>
-          <button id="b-salir">Cerrar sesión</button>
+          <button id="b-salir" class="peligro">Cerrar sesión</button>
         </div>
         <label class="opcion"><input type="checkbox" id="c-auto" ${c.auto ? "checked" : ""}> Sincronizar sola cada 10 minutos</label>
       </div>
@@ -1621,7 +1669,7 @@ async function vistaNube() {
           <p>Vinculado con <b>${esc(c.drive.email || "tu cuenta de Google")}</b>. Los audios se guardan en la carpeta <b>MixMaster</b> de tu Drive, con las mismas carpetas que aquí.</p>
           <p class="tenue" id="espacio-drive">Mirando el espacio libre…</p>
           <label class="opcion"><input type="checkbox" id="c-audios" ${c.subir_audios ? "checked" : ""}> Subir también los audios (WAV, MP3…)</label>
-          <div class="acciones"><a class="boton" href="https://drive.google.com/drive/search?q=MixMaster" target="_blank">Abrir mi Drive ↗</a><button id="b-desvincular">Desvincular</button></div>`
+          <div class="acciones"><a class="boton" href="https://drive.google.com/drive/search?q=MixMaster" target="_blank">Abrir mi Drive ↗</a><button id="b-desvincular" class="peligro">Desvincular</button></div>`
         : `
           <p>Vincula tu Google Drive para guardar también los audios. Usan tu espacio de Google (15 GB gratis), no el de MixMaster.</p>
           <p class="tenue">MixMaster solo podrá ver los archivos que crea ella misma en la carpeta MixMaster, nunca el resto de tu Drive.</p>
@@ -1668,10 +1716,13 @@ async function router() {
   const partes = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
   const ruta = partes[0] || "temas";
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("activa", a.dataset.ruta === ruta || (ruta === "tema" && a.dataset.ruta === "temas") || (ruta === "ficha" && a.dataset.ruta === "catalogo")));
+  // Si la pantalla tarda, barras grises en vez de dejar la anterior o una pantalla en blanco.
+  clearTimeout(router.t);
+  router.t = setTimeout(() => { vista.innerHTML = cargando(); }, 250);
   try {
     ESTADO = ESTADO || (await api("/api/estado"));
     if (!ESTADO.existe && ruta !== "ajustes") {
-      vista.innerHTML = `<div class="panel vacio"><h2>No encuentro la carpeta de música</h2><span class="mono">${esc(ESTADO.raiz)}</span><div class="sep"></div><a class="boton primario" href="#/ajustes">Elegir carpeta</a></div>`;
+      vista.innerHTML = vacio("No encuentro la carpeta de música", `<span class="mono">${esc(ESTADO.raiz)}</span>`, `<a class="boton primario" href="#/ajustes">Elegir carpeta</a>`);
       return;
     }
     if (ruta === "tema") {
@@ -1681,9 +1732,11 @@ async function router() {
     }
     if (ruta !== "tema") pararAB();
     if (ruta === "ficha") return await vistaFicha(partes.slice(1).join("/"));
-    ({ temas: vistaTemas, separar: vistaSeparar, catalogo: vistaCatalogo, cuentas: vistaCuentas, nube: vistaNube, referencias: vistaReferencias, exportar: vistaExportar, ajustes: vistaAjustes }[ruta] || vistaTemas)();
+    await ({ temas: vistaTemas, separar: vistaSeparar, catalogo: vistaCatalogo, cuentas: vistaCuentas, nube: vistaNube, referencias: vistaReferencias, exportar: vistaExportar, ajustes: vistaAjustes }[ruta] || vistaTemas)();
   } catch (e) {
-    vista.innerHTML = `<div class="panel vacio"><h2>Algo ha fallado</h2>${esc(e.message)}</div>`;
+    vista.innerHTML = errorPantalla(e.message, "No se ha podido abrir esta pantalla");
+  } finally {
+    clearTimeout(router.t);
   }
 }
 
