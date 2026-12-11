@@ -3,7 +3,7 @@
 ; AppId, carpeta de instalación, MixMaster.exe y nombre del instalador son ID interno: no cambiar al renombrar.
 ; Sin permisos de administrador: se instala en la carpeta del usuario.
 #ifndef Version
-  #define Version "0.8.0"
+  #define Version "0.9.0"
 #endif
 #ifndef Nombre
   #error Falta /DNombre=... (lo pasan construir.bat y el CI desde app/marca.py)
