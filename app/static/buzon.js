@@ -190,6 +190,7 @@
   function vaciar() {
     q("#buzon form").reset();
     B.auto = "";
+    B.deBorrador = false;
     ponerTitulo();
     quitarCaptura();
     q("#buzon-ver-registro").hidden = true;
@@ -212,10 +213,13 @@
     if (!t.value.trim() || t.value === B.auto) {
       t.value = "";
       B.auto = "";
+      B.deBorrador = false;
+      mensaje("");
       if (!op.tipo) aplicar({ tipo: "Sugerencia", registro: false });
       contar();
     }
-    aplicar(op);
+    if (B.deBorrador) ponerTitulo();  // el envío sin mandar sigue en pantalla: se respeta su tipo y registro
+    else aplicar(op);
     (op.tipo === "Error" ? t : q("#buzon input[name=tipo]:checked")).focus();
     let d = null;
     try {
@@ -230,6 +234,7 @@
     const b = d.borrador;
     const conBorrador = !!(b && !q("#buzon-texto").value.trim());
     if (conBorrador) {
+      B.deBorrador = true;
       const radio = q(`#buzon input[name=tipo][value="${b.tipo}"]`);
       if (radio) radio.checked = true;
       q("#buzon-texto").value = b.mensaje || "";
@@ -254,7 +259,7 @@
       };
     }
     // un envío sin mandar se respeta tal cual (tipo y registro los eligió el usuario)
-    if (conBorrador) ponerTitulo();
+    if (B.deBorrador) ponerTitulo();
     else { aplicar(op); ponerContexto(op.contexto); }
   }
 
