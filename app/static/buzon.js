@@ -1,5 +1,7 @@
 // Sonvane — ventana «Sugerencias y errores» (buzón). Sin dependencias.
 // Se abre con el botón del pie del menú lateral o con cualquier elemento con data-abrir-buzon (p. ej. en Ajustes).
+// Con data-abrir-buzon="error" (botón «Informar de un error» y enlaces «Informar de este error») se abre ya como Error,
+// con el registro de errores marcado y, si el elemento lleva data-contexto, ese texto al principio del mensaje.
 // Manda el envío al servidor local (POST /api/buzon), que lo reenvía al servidor de cuentas.
 "use strict";
 
@@ -193,20 +195,28 @@
     contar();
   }
 
-  async function abrir() {
+  // op: { tipo: "Error", registro: true, contexto: "Ha fallado la separación de «…»." } (todo opcional)
+  async function abrir(op = {}) {
     if (!q("#buzon")) montar();
     const velo = q("#buzon");
     if (!B.abierta) B.volverA = document.activeElement;
     B.abierta = true;
     velo.hidden = false;
-    q("#buzon input[name=tipo]:checked").focus();
+    const esError = op.tipo === "Error";
+    q("#buzon-titulo").textContent = esError ? "Informar de un error" : "Sugerencias y errores";
+    if (op.tipo) {
+      const radio = q(`#buzon input[name=tipo][value="${op.tipo}"]`);
+      if (radio) radio.checked = true;
+    }
+    if (op.registro) { q("#buzon-registro").checked = true; q("#buzon-ver-registro").hidden = false; }
+    (esError ? q("#buzon-texto") : q("#buzon input[name=tipo]:checked")).focus();
     let d = null;
     try {
       const r = await fetch("/api/buzon");
       if (r.ok) d = await r.json();
     } catch { d = null; }
     B.datos = d;
-    if (!d) { q("#buzon-extra").textContent = "Se enviará también: versión y sistema."; return; }
+    if (!d) { q("#buzon-extra").textContent = "Se enviará también: versión y sistema."; ponerContexto(op.contexto); return; }
     q("#buzon-extra").innerHTML = `Se enviará también: versión <span class="mono">${escapar(d.version)}</span> · ${escapar(d.sistema)}`;
     q("#buzon-registro-txt").textContent = d.registro || "No hay errores apuntados en esta sesión (se enviará vacío).";
     if (d.email && !q("#buzon-email").value) q("#buzon-email").value = d.email;
@@ -232,6 +242,17 @@
         if (B.datos?.email) q("#buzon-email").value = B.datos.email;
       };
     }
+    ponerContexto(op.contexto);
+  }
+
+  // Qué falló, al principio del mensaje, para que solo haga falta añadir qué se estaba haciendo.
+  // Si ya hay algo escrito (o se ha recuperado un envío sin mandar) no se toca.
+  function ponerContexto(contexto) {
+    const t = q("#buzon-texto");
+    if (!contexto || t.value.trim()) return;
+    t.value = String(contexto).slice(0, MAX - 200) + "\n\n";
+    contar();
+    if (document.activeElement === t) t.setSelectionRange(t.value.length, t.value.length);
   }
 
   function cerrar() {
@@ -294,7 +315,12 @@
 
   document.addEventListener("click", e => {
     const el = e.target.closest("[data-abrir-buzon]");
-    if (el) { e.preventDefault(); abrir(); }
+    if (!el) return;
+    e.preventDefault();
+    if (el.dataset.abrirBuzon === "error") informarError(el.dataset.contexto);
+    else abrir();
   });
+  const informarError = contexto => abrir({ tipo: "Error", registro: true, contexto });
   window.abrirBuzon = abrir;
+  window.informarError = informarError;
 })();

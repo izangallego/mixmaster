@@ -32,16 +32,25 @@ const duracion = s => (s == null ? "—" : `${Math.floor(s / 60)}:${String(Math.
 const mb = b => `${(b / 1048576).toFixed(1)} MB`;
 
 // Aviso flotante. tipo: "ok" (por defecto), "info", "ojo" o "error" (true también vale como error).
-function aviso(texto, tipo = "ok") {
+// accion (opcional): { texto, fn } añade un botón al aviso, p. ej. «Informar de este error».
+function aviso(texto, tipo = "ok", accion = null) {
   if (tipo === true) tipo = "error";
   if (tipo === false) tipo = "ok";
   const el = $("#aviso");
   el.setAttribute("aria-live", tipo === "error" ? "assertive" : "polite");  // role="status" fijo en index.html
   el.className = "aviso " + tipo;
   el.textContent = texto;
+  if (accion) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "aviso-accion";
+    b.textContent = accion.texto;
+    b.onclick = () => { el.hidden = true; accion.fn(); };
+    el.appendChild(b);
+  }
   el.hidden = false;
   clearTimeout(aviso.t);
-  aviso.t = setTimeout(() => (el.hidden = true), tipo === "error" ? 7000 : 3500);
+  aviso.t = setTimeout(() => (el.hidden = true), accion ? 15000 : tipo === "error" ? 7000 : 3500);
 }
 
 // ------------------------------------------------------------ componentes y estados
@@ -98,7 +107,12 @@ const cargando = () => `<div class="esqueleto" aria-busy="true" aria-label="Carg
 
 // Estado error: aviso rojo con «Reintentar».
 const errorPantalla = (texto, titulo = "Algo ha fallado") => `<div class="error-pantalla"><div class="caja-aviso error" role="alert">
-  <div><b>${titulo}</b><span>${esc(texto)}</span></div><div class="acciones"><button class="reintentar">Reintentar</button></div></div></div>`;
+  <div><b>${titulo}</b><span>${esc(texto)}</span></div><div class="acciones"><button class="reintentar">Reintentar</button>
+  <button class="fantasma" data-abrir-buzon="error" data-contexto="${esc(`${titulo}: ${texto}`)}">Informar de este error</button></div></div></div>`;
+
+// Qué ha fallado, dicho en sencillo, para empezar el mensaje de «Informar de este error».
+const QUE_FALLO = { analisis: "el análisis", matchering: "el máster", descarga: "la descarga", mapa: "el mapa", separar: "la separación" };
+const contextoFallo = t => `Ha fallado ${QUE_FALLO[t.tipo] || "un trabajo"} de «${t.tema.split("/").at(-1)}».`;
 document.addEventListener("click", e => {
   if (!e.target.closest(".reintentar")) return;
   const conTeclado = e.detail === 0;
@@ -233,9 +247,10 @@ function vigilar(t, alTerminar) {
     if (log) { log.textContent = act.log.join("\n"); log.scrollTop = log.scrollHeight; }
     if (act.estado === "en curso") return setTimeout(tick, 800);
     if (act.estado === "hecho") aviso(`${{ analisis: "Análisis", matchering: "Máster", descarga: "Descarga", mapa: "Mapa", separar: "Separación" }[act.tipo]} terminado: ${act.tema}`);
-    else aviso(`Ha fallado: ${act.tema}. Mira el registro.`, true);
+    else aviso(`Ha fallado: ${act.tema}. Mira el registro.`, true, { texto: "Informar de este error", fn: () => window.informarError?.(contextoFallo(act)) });
     alTerminar?.(act);
-    setTimeout(() => { vigilados.delete(t.id); pintarTrabajos(); }, 8000);
+    // los que fallan se quedan más rato en el menú, con su enlace «Informar de este error»
+    setTimeout(() => { vigilados.delete(t.id); pintarTrabajos(); }, act.estado === "error" ? 60000 : 8000);
   };
   setTimeout(tick, 500);
 }
@@ -243,8 +258,9 @@ function vigilar(t, alTerminar) {
 function pintarTrabajos() {
   $("#trabajos").innerHTML = [...vigilados.values()].map(({ t }) => `
     <div class="trabajo ${t.estado === "hecho" ? "hecho" : t.estado === "error" ? "error" : ""}">
-      ${{ analisis: "Analizando", matchering: "Masterizando", descarga: "Descargando", mapa: "Haciendo el mapa", separar: "Separando" }[t.tipo]} · ${esc(t.tema.split("/").at(-1))}
+      ${t.estado === "error" ? "Ha fallado" : { analisis: "Analizando", matchering: "Masterizando", descarga: "Descargando", mapa: "Haciendo el mapa", separar: "Separando" }[t.tipo]} · ${esc(t.tema.split("/").at(-1))}
       <div class="barra"></div>
+      ${t.estado === "error" ? `<button type="button" class="trabajo-informar" data-abrir-buzon="error" data-contexto="${esc(contextoFallo(t))}">Informar de este error</button>` : ""}
     </div>`).join("");
 }
 
@@ -1191,7 +1207,10 @@ function vistaAjustes() {
     <div class="panel">
       <h2>Sugerencias y errores</h2>
       <p class="tenue">¿Algo no funciona o se te ocurre una mejora? Cuéntanoslo desde aquí.</p>
-      <button data-abrir-buzon>Enviar una sugerencia o un error</button>
+      <div class="fila">
+        <button data-abrir-buzon>Enviar una sugerencia</button>
+        <button data-abrir-buzon="error">Informar de un error</button>
+      </div>
     </div>`;
   accion($("#buscar-act"), async () => {
     const d = await comprobarActualizacion(true);
