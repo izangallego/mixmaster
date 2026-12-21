@@ -3,18 +3,26 @@
 separar_pistas.py — Saca las pistas de una canción: voz, batería, bajo, melodías…
 
 Uso:
-    python separar_pistas.py cancion.wav --salida CARPETA [--modo voz|completo|completo6]
+    python separar_pistas.py cancion.wav --salida CARPETA [--modo voz|completo|completo6] [--calidad rapida|maxima]
 
-Modos:
-  voz        Voz + instrumental. La voz se saca con BS-RoFormer (el modelo «viperx 1297» que usan
-             UVR y los mejores servicios: ~12,9 dB SDR en voz, frente a ~8-9 de Demucs).
-  completo   Voz con BS-RoFormer y, del instrumental, batería, bajo y melodías con Demucs afinado
-             (htdemucs_ft). Es la combinación de los servicios buenos: cada modelo en lo que mejor hace.
-  completo6  Igual, pero además guitarra y piano (htdemucs_6s).
+Modos (qué pistas salen; todos incluyen también «instrumental»):
+  voz        Voz + instrumental.
+  completo   Voz, batería, bajo y melodías.
+  completo6  Igual, más guitarra y piano.
 
-La primera vez se descargan los modelos a la carpeta de modelos (TORCH_HOME): ~640 MB el de la voz
-y ~80-320 MB los de Demucs. Todo se hace en el ordenador: el audio no sale de él. Nunca sobrescribe.
-Si el modelo de voz no está disponible en este equipo, se usa Demucs para todo y se avisa.
+Calidad:
+  rapida     (por defecto) Todo de una pasada con Demucs (htdemucs / htdemucs_6s). En un ordenador
+             normal tarda más o menos una cuarta parte de lo que dura la canción (1-2 min por tema).
+  maxima     La voz con BS-RoFormer (el modelo «viperx 1297» que usan UVR y los mejores servicios:
+             ~12,9 dB SDR en voz, frente a ~8-9 de Demucs) y el resto con Demucs. Mucho más lento
+             sin tarjeta gráfica: unas 5 veces lo que dura la canción.
+
+Si el equipo tiene tarjeta gráfica compatible (NVIDIA con CUDA o Mac con Apple Silicon) se usa sola;
+si algo falla en ella, se sigue en el procesador.
+
+La primera vez se descargan los modelos a la carpeta de modelos (TORCH_HOME): ~80-320 MB los de Demucs
+y ~640 MB el de la voz (solo en calidad máxima). Todo se hace en el ordenador: el audio no sale de él.
+Nunca sobrescribe. Si el modelo de voz no está disponible en este equipo, se usa Demucs y se avisa.
 """
 
 import os
@@ -39,7 +47,21 @@ ROFORMER_CONFIG = dict(
     stft_n_fft=2048, stft_hop_length=441, stft_win_length=2048, stft_normalized=False, mask_estimator_depth=2,
 )
 TROZO = 352800       # 8 s, como se entrenó
-SOLAPE = 2           # 2 = cada muestra la ven dos trozos (más rápido que 4 y casi igual de limpio)
+FUNDIDO = TROZO // 10  # los trozos se solapan solo 0,8 s con fundido cruzado (antes la mitad: el doble de trabajo)
+DISPOSITIVO = "cpu"
+
+
+def elegir_dispositivo():
+    """Tarjeta gráfica si la hay (CUDA o Apple Silicon); si no, procesador."""
+    import torch
+    try:
+        if torch.cuda.is_available():
+            return "cuda"
+        if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+            return "mps"
+    except Exception:  # noqa: BLE001
+        pass
+    return "cpu"
 
 
 def log(t):
@@ -94,26 +116,26 @@ def ventana(n, fundido):
     return w
 
 
-def voz_roformer(m, mezcla):
-    """mezcla: (2, n) float32 a 44,1 kHz → voz (2, n). Por trozos de 8 s con fundidos."""
+def voz_roformer(m, mezcla, disp="cpu"):
+    """mezcla: (2, n) float32 a 44,1 kHz → voz (2, n). Por trozos de 8 s con fundidos cruzados."""
     import torch
     n = mezcla.shape[1]
-    paso = TROZO // SOLAPE
-    borde = TROZO - paso
+    borde = FUNDIDO
+    paso = TROZO - borde
     x = np.pad(mezcla, ((0, 0), (borde, borde)), mode="reflect" if n > borde else "constant")
     total = x.shape[1]
-    w = ventana(TROZO, TROZO // 10)
+    w = ventana(TROZO, FUNDIDO)
     acum = np.zeros_like(x)
     peso = np.zeros(total, dtype="float32")
     inicios = list(range(0, total - borde, paso))
     t0 = time.time()
-    with torch.no_grad():
+    with torch.inference_mode():
         for k, i in enumerate(inicios):
             parte = x[:, i:i + TROZO]
             largo = parte.shape[1]
             if largo < TROZO:
                 parte = np.pad(parte, ((0, 0), (0, TROZO - largo)))
-            y = m(torch.from_numpy(np.ascontiguousarray(parte))[None])[0].numpy()
+            y = m(torch.from_numpy(np.ascontiguousarray(parte))[None].to(disp))[0].float().cpu().numpy()
             if y.ndim == 3:  # (pistas, canales, t)
                 y = y[0]
             acum[:, i:i + largo] += y[:, :largo] * w[:largo]
@@ -126,8 +148,8 @@ def voz_roformer(m, mezcla):
     return voz[:, borde:borde + n]
 
 
-def demucs(nombre, audio, sr):
-    """audio: (2, n) → dict pista -> (2, n) al mismo sr de entrada."""
+def demucs(nombre, audio, sr, disp="cpu"):
+    """audio: (2, n) → dict pista -> (2, n) a la frecuencia del modelo (se devuelve también)."""
     import torch
     from demucs.apply import apply_model
     from demucs.pretrained import get_model
@@ -139,10 +161,18 @@ def demucs(nombre, audio, sr):
     wav = torch.from_numpy(np.ascontiguousarray(x))
     ref = wav.mean(0)
     media, desv = ref.mean(), ref.std() + 1e-8
-    with torch.no_grad():
-        f = apply_model(m, ((wav - media) / desv)[None], device="cpu", shifts=1, split=True,
-                        overlap=0.25, progress=False, num_workers=0)[0]
-    f = (f * desv + media).numpy()
+    def pasar(d):
+        with torch.inference_mode():
+            return apply_model(m, ((wav - media) / desv)[None], device=d, shifts=1, split=True,
+                               overlap=0.25, progress=False, num_workers=0)[0]
+    try:
+        f = pasar(disp)
+    except Exception as ex:  # noqa: BLE001 — la tarjeta gráfica falló: se sigue en el procesador
+        if disp == "cpu":
+            raise
+        log(f"! La tarjeta gráfica falló con Demucs ({ex}). Sigo con el procesador.")
+        f = pasar("cpu")
+    f = (f.cpu() * desv + media).numpy()
     return {s: f[i] for i, s in enumerate(m.sources)}, m.samplerate
 
 
@@ -168,24 +198,29 @@ def guardar(salida, nombre, audio, sr):
 
 def main():
     args = sys.argv[1:]
-    salida, modo = None, "completo"
+    salida, modo, calidad = None, "completo", "rapida"
     if "--salida" in args:
         i = args.index("--salida"); salida = args[i + 1]; del args[i:i + 2]
     if "--modo" in args:
         i = args.index("--modo"); modo = args[i + 1]; del args[i:i + 2]
+    if "--calidad" in args:
+        i = args.index("--calidad"); calidad = args[i + 1]; del args[i:i + 2]
     if "--modelo" in args:  # compatibilidad con la versión anterior
         i = args.index("--modelo"); viejo = args[i + 1]; del args[i:i + 2]
         modo = {"htdemucs_6s": "completo6"}.get(viejo, "completo")
     if modo not in ("voz", "completo", "completo6"):
         sys.exit(f"Modo desconocido: {modo}")
+    if calidad not in ("rapida", "maxima"):
+        sys.exit(f"Calidad desconocida: {calidad}")
     if not args:
         sys.exit("Falta la canción")
     entrada = args[0]
     salida = salida or os.path.splitext(entrada)[0] + " - pistas"
     os.makedirs(salida, exist_ok=True)
 
-    import torch
-    torch.set_num_threads(max(1, (os.cpu_count() or 2) - 1))
+    import torch  # noqa: F401 — usa los núcleos físicos (con los hilos lógicos va más lento)
+    disp = elegir_dispositivo()
+    nombre_demucs = "htdemucs_6s" if modo == "completo6" else "htdemucs"
 
     x, sr = sf.read(entrada, always_2d=True, dtype="float32")
     if x.shape[1] == 1:
@@ -194,40 +229,65 @@ def main():
     if sr != SR:
         x = remuestrear(x, sr, SR)
     dur = x.shape[1] / SR
-    log(f"Separando {os.path.basename(entrada)} ({int(dur // 60)}:{int(dur % 60):02d}). "
-        f"En un ordenador normal tarda varios minutos; no cierres la app.")
+    donde = {"cuda": "la tarjeta gráfica (NVIDIA)", "mps": "la tarjeta gráfica (Apple)"}.get(disp, "el procesador")
+    if calidad == "rapida":
+        aprox = "1-2 min" if disp == "cpu" else "menos de 1 min"
+    else:
+        aprox = f"~{max(1, round(dur * 5 / 60))} min" if disp == "cpu" else "unos minutos"
+    log(f"Separando {os.path.basename(entrada)} ({int(dur // 60)}:{int(dur % 60):02d}) en calidad "
+        f"{'rápida' if calidad == 'rapida' else 'máxima'} con {donde}. Tardará {aprox}; no cierres la app.")
     t0 = time.time()
 
-    # 1) Voz con BS-RoFormer (o Demucs si este equipo no puede con él)
-    pistas = {}
-    try:
-        log("Cargando el modelo de voz…")
-        m = cargar_roformer()
-        voz = voz_roformer(m, x)
-        del m
-        origen_voz = "BS-RoFormer"
-    except Exception as ex:  # noqa: BLE001 — cualquier fallo: plan B con Demucs, avisando
-        log(f"! No se pudo usar el modelo de voz BS-RoFormer ({ex}). Uso Demucs para la voz.")
-        d, dsr = demucs("htdemucs_ft", x, SR)
-        voz = remuestrear(d["vocals"], dsr, SR) if dsr != SR else d["vocals"]
-        origen_voz = "Demucs"
-    instrumental = x - voz
-    pistas["voz"] = voz
-    pistas["instrumental"] = instrumental
-    log(f"Voz separada con {origen_voz} en {int(time.time() - t0)} s.")
+    def a_sr(d, dsr):
+        return {k: remuestrear(v, dsr, SR) for k, v in d.items()} if dsr != SR else d
 
-    # 2) Del instrumental: batería, bajo, melodías (y guitarra y piano)
-    if modo != "voz":
-        nombre = "htdemucs_6s" if modo == "completo6" else "htdemucs_ft"
-        log(f"Separando batería, bajo y melodías del instrumental ({nombre}; la primera vez se descarga)…")
-        d, dsr = demucs(nombre, instrumental, SR)
-        if dsr != SR:
-            d = {k: remuestrear(v, dsr, SR) for k, v in d.items()}
-        resto_voz = d.pop("vocals", None)
-        for k, v in d.items():
-            pistas[NOMBRES.get(k, k)] = v
-        if resto_voz is not None:  # lo poco de voz que quede en el instrumental va con las melodías
-            pistas["melodias"] = pistas["melodias"] + resto_voz
+    pistas = {}
+    if calidad == "rapida":
+        # Una sola pasada de Demucs saca todas las pistas a la vez
+        log(f"Separando con Demucs ({nombre_demucs}; la primera vez se descarga)…")
+        d, dsr = demucs(nombre_demucs, x, SR, disp)
+        d = a_sr(d, dsr)
+        voz = d.pop("vocals")
+        pistas["voz"] = voz
+        pistas["instrumental"] = x - voz
+        if modo != "voz":
+            for k, v in d.items():
+                pistas[NOMBRES.get(k, k)] = v
+        log(f"Voz separada con Demucs en {int(time.time() - t0)} s.")
+    else:
+        # 1) Voz con BS-RoFormer (o Demucs si este equipo no puede con él)
+        try:
+            log("Cargando el modelo de voz…")
+            m = cargar_roformer()
+            try:
+                voz = voz_roformer(m.to(disp), x, disp)
+            except Exception as ex:  # noqa: BLE001 — la tarjeta gráfica falló: se sigue en el procesador
+                if disp == "cpu":
+                    raise
+                log(f"! La tarjeta gráfica falló con el modelo de voz ({ex}). Sigo con el procesador.")
+                voz = voz_roformer(m.to("cpu"), x, "cpu")
+            del m
+            origen_voz = "BS-RoFormer"
+        except Exception as ex:  # noqa: BLE001 — cualquier fallo: plan B con Demucs, avisando
+            log(f"! No se pudo usar el modelo de voz BS-RoFormer ({ex}). Uso Demucs para la voz.")
+            d, dsr = demucs("htdemucs", x, SR, disp)
+            voz = a_sr(d, dsr)["vocals"]
+            origen_voz = "Demucs"
+        instrumental = x - voz
+        pistas["voz"] = voz
+        pistas["instrumental"] = instrumental
+        log(f"Voz separada con {origen_voz} en {int(time.time() - t0)} s.")
+
+        # 2) Del instrumental: batería, bajo, melodías (y guitarra y piano)
+        if modo != "voz":
+            log(f"Separando batería, bajo y melodías del instrumental ({nombre_demucs}; la primera vez se descarga)…")
+            d, dsr = demucs(nombre_demucs, instrumental, SR, disp)
+            d = a_sr(d, dsr)
+            resto_voz = d.pop("vocals", None)
+            for k, v in d.items():
+                pistas[NOMBRES.get(k, k)] = v
+            if resto_voz is not None:  # lo poco de voz que quede en el instrumental va con las melodías
+                pistas["melodias"] = pistas["melodias"] + resto_voz
 
     log(f"Separado en {int(time.time() - t0)} s. Guardando pistas…")
     for nombre in ("voz", "instrumental", "bateria", "bajo", "melodias", "guitarra", "piano"):

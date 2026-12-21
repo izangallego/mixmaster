@@ -86,7 +86,12 @@ jobs:
           test -f /tmp/mm/master/COMPARACION.md
           test -f /tmp/mm/master/analisis_salida/medidas.json
           SEP=$(find dist/MixMaster.app -name separar_pistas.py | head -1)
-          TORCH_HOME=/tmp/mm/modelos "$APP" "$SEP" /tmp/mm/mezcla.wav --salida /tmp/mm/sep 2>&1 | tee /tmp/mm/sep.log
+          # calidad rápida (por defecto): una pasada de Demucs
+          TORCH_HOME=/tmp/mm/modelos "$APP" "$SEP" /tmp/mm/mezcla.wav --salida /tmp/mm/sepr 2>&1 | tee /tmp/mm/sepr.log
+          ls /tmp/mm/sepr && test -f /tmp/mm/sepr/voz.wav && test -f /tmp/mm/sepr/bateria.wav && test -f /tmp/mm/sepr/instrumental.wav
+          grep -q "Voz separada con Demucs" /tmp/mm/sepr.log
+          # calidad máxima: voz con BS-RoFormer
+          TORCH_HOME=/tmp/mm/modelos "$APP" "$SEP" /tmp/mm/mezcla.wav --salida /tmp/mm/sep --calidad maxima 2>&1 | tee /tmp/mm/sep.log
           ls /tmp/mm/sep && test -f /tmp/mm/sep/voz.wav && test -f /tmp/mm/sep/bateria.wav && test -f /tmp/mm/sep/instrumental.wav
           grep -q "Voz separada con BS-RoFormer" /tmp/mm/sep.log
       - name: Crear .dmg
@@ -134,7 +139,12 @@ jobs:
           ls mm/analisis
           test -f mm/analisis/medidas.json
           SEP=$(find dist/MixMaster -name separar_pistas.py | head -1)
-          TORCH_HOME=mm/modelos ./dist/MixMaster/MixMaster.exe "$SEP" mm/mezcla.wav --salida mm/sep 2>&1 | tee mm/sep.log
+          # calidad rápida (por defecto): una pasada de Demucs
+          TORCH_HOME=mm/modelos ./dist/MixMaster/MixMaster.exe "$SEP" mm/mezcla.wav --salida mm/sepr 2>&1 | tee mm/sepr.log
+          ls mm/sepr && test -f mm/sepr/voz.wav && test -f mm/sepr/bateria.wav && test -f mm/sepr/instrumental.wav
+          grep -q "Voz separada con Demucs" mm/sepr.log
+          # calidad máxima: voz con BS-RoFormer
+          TORCH_HOME=mm/modelos ./dist/MixMaster/MixMaster.exe "$SEP" mm/mezcla.wav --salida mm/sep --calidad maxima 2>&1 | tee mm/sep.log
           ls mm/sep && test -f mm/sep/voz.wav && test -f mm/sep/bateria.wav && test -f mm/sep/instrumental.wav
           grep -q "Voz separada con BS-RoFormer" mm/sep.log
       - name: Instalador (Inno Setup)
