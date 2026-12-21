@@ -53,7 +53,14 @@ function aviso(texto, tipo = "ok", accion = null) {
   }
   el.hidden = false;
   clearTimeout(aviso.t);
-  aviso.t = setTimeout(() => (el.hidden = true), accion ? 15000 : tipo === "error" ? 7000 : 3500);
+  const espera = accion ? 15000 : tipo === "error" ? 7000 : 3500;
+  const programar = () => { clearTimeout(aviso.t); aviso.t = setTimeout(() => (el.hidden = true), espera); };
+  // con el ratón encima o el foco dentro no se va (da tiempo a pulsar el botón)
+  el.onmouseenter = () => clearTimeout(aviso.t);
+  el.onfocusin = () => clearTimeout(aviso.t);
+  el.onmouseleave = () => { if (!el.contains(document.activeElement)) programar(); };
+  el.onfocusout = e => { if (!el.contains(e.relatedTarget) && !el.matches(":hover")) programar(); };
+  programar();
 }
 
 // ------------------------------------------------------------ componentes y estados
@@ -113,9 +120,11 @@ const errorPantalla = (texto, titulo = "Algo ha fallado") => `<div class="error-
   <div><b>${titulo}</b><span>${esc(texto)}</span></div><div class="acciones"><button class="reintentar">Reintentar</button>
   <button class="fantasma" data-abrir-buzon="error" data-contexto="${esc(`${titulo}: ${texto}`)}">Informar de este error</button></div></div></div>`;
 
+// Último trozo de la ruta del tema (con / o \ de Windows).
+const nombreTema = tema => String(tema || "").split(/[\\/]/).at(-1);
 // Qué ha fallado, dicho en sencillo, para empezar el mensaje de «Informar de este error».
 const QUE_FALLO = { analisis: "el análisis", matchering: "el máster", descarga: "la descarga", mapa: "el mapa", separar: "la separación" };
-const contextoFallo = t => `Ha fallado ${QUE_FALLO[t.tipo] || "un trabajo"} de «${String(t.tema || "").split("/").at(-1)}».`;
+const contextoFallo = t => `Ha fallado ${QUE_FALLO[t.tipo] || "un trabajo"} de «${nombreTema(t.tema)}».`;
 document.addEventListener("click", e => {
   if (!e.target.closest(".reintentar")) return;
   const conTeclado = e.detail === 0;
@@ -259,12 +268,15 @@ function vigilar(t, alTerminar) {
 }
 
 function pintarTrabajos() {
+  // si el foco está en «Informar de este error» de un trabajo, se devuelve tras repintar
+  const conFoco = document.activeElement?.closest?.("#trabajos [data-trabajo]")?.dataset.trabajo;
   $("#trabajos").innerHTML = [...vigilados.values()].map(({ t }) => `
     <div class="trabajo ${t.estado === "hecho" ? "hecho" : t.estado === "error" ? "error" : ""}">
       ${t.estado === "error" ? "Ha fallado" : { analisis: "Analizando", matchering: "Masterizando", descarga: "Descargando", mapa: "Haciendo el mapa", separar: "Separando" }[t.tipo]} · ${esc(t.tema.split("/").at(-1))}
       <div class="barra"></div>
-      ${t.estado === "error" ? `<button type="button" class="trabajo-informar" data-abrir-buzon="error" data-contexto="${esc(contextoFallo(t))}">Informar de este error</button>` : ""}
+      ${t.estado === "error" ? `<button type="button" class="trabajo-informar" data-trabajo="${esc(t.id)}" data-abrir-buzon="error" data-contexto="${esc(contextoFallo(t))}">Informar de este error</button>` : ""}
     </div>`).join("");
+  if (conFoco) document.querySelector(`#trabajos [data-trabajo="${CSS.escape(conFoco)}"]`)?.focus();
 }
 
 // ------------------------------------------------------------ añadir audio (archivos o enlaces)

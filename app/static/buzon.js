@@ -202,6 +202,7 @@
   // op: { tipo: "Error", registro: true, contexto: "Ha fallado la separación de «…»." } (todo opcional)
   async function abrir(op = {}) {
     if (!q("#buzon")) montar();
+    B.op = op;  // cómo se abrió esta vez (lo usa «Descartarlo»)
     const velo = q("#buzon");
     if (!B.abierta) B.volverA = document.activeElement;
     B.abierta = true;
@@ -227,7 +228,8 @@
     q("#buzon-registro-txt").textContent = d.registro || "No hay errores apuntados en esta sesión (se enviará vacío).";
     if (d.email && !q("#buzon-email").value) q("#buzon-email").value = d.email;
     const b = d.borrador;
-    if (b && !q("#buzon-texto").value.trim()) {
+    const conBorrador = !!(b && !q("#buzon-texto").value.trim());
+    if (conBorrador) {
       const radio = q(`#buzon input[name=tipo][value="${b.tipo}"]`);
       if (radio) radio.checked = true;
       q("#buzon-texto").value = b.mensaje || "";
@@ -241,18 +243,19 @@
       }
       contar();
       const cuando = b.guardado ? new Date(b.guardado * 1000).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
-      mensaje(`Tienes un envío sin mandar${cuando ? " del " + escapar(cuando) : ""}. Revísalo y pulsa Enviar. <button type="button" class="buzon-quitar" id="buzon-descartar">Descartarlo</button>`, "ojo", true);
+      mensaje(`Tienes un envío sin mandar${cuando ? " del " + escapar(cuando) : ""}. Revísalo y pulsa Enviar${op.tipo === "Error" && b.tipo !== "Error" ? ", o descártalo para informar del error" : ""}. <button type="button" class="buzon-quitar" id="buzon-descartar">Descartarlo</button>`, "ojo", true);
       q("#buzon-descartar").onclick = async () => {
         await fetch("/api/buzon/borrador", { method: "DELETE" }).catch(() => {});
         vaciar();
         if (B.datos?.email) q("#buzon-email").value = B.datos.email;
-        aplicar(op);
-        ponerContexto(op.contexto);
+        aplicar(B.op || {});
+        ponerContexto(B.op?.contexto);
         q("#buzon-texto").focus();
       };
     }
-    aplicar(op);  // «Informar de un error» manda aunque se haya recuperado un envío sin mandar
-    ponerContexto(op.contexto);
+    // un envío sin mandar se respeta tal cual (tipo y registro los eligió el usuario)
+    if (conBorrador) ponerTitulo();
+    else { aplicar(op); ponerContexto(op.contexto); }
   }
 
   // Marca el tipo y el registro pedidos (si se piden) y pone el título que toca.
@@ -296,6 +299,11 @@
   async function enviar() {
     if (B.enviando) return;
     const texto = q("#buzon-texto").value.trim();
+    if (B.auto && texto === B.auto.trim()) {
+      q("#buzon-texto").setAttribute("aria-invalid", "true");
+      q("#buzon-texto").focus();
+      return mensaje("Añade qué estabas haciendo cuando falló: así podremos arreglarlo.", "error");
+    }
     if (texto.length < MIN || texto.length > MAX) {
       q("#buzon-texto").setAttribute("aria-invalid", "true");
       q("#buzon-texto").focus();
