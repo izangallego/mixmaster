@@ -39,7 +39,10 @@ function aviso(texto, tipo = "ok", accion = null) {
   const el = $("#aviso");
   el.setAttribute("aria-live", tipo === "error" ? "assertive" : "polite");  // role="status" fijo en index.html
   el.className = "aviso " + tipo;
-  el.textContent = texto;
+  el.textContent = "";
+  const span = document.createElement("span");
+  span.textContent = texto + (accion ? " " : "");  // espacio: que el lector de pantalla no lo lea pegado al botón
+  el.appendChild(span);
   if (accion) {
     const b = document.createElement("button");
     b.type = "button";
@@ -112,7 +115,7 @@ const errorPantalla = (texto, titulo = "Algo ha fallado") => `<div class="error-
 
 // Qué ha fallado, dicho en sencillo, para empezar el mensaje de «Informar de este error».
 const QUE_FALLO = { analisis: "el análisis", matchering: "el máster", descarga: "la descarga", mapa: "el mapa", separar: "la separación" };
-const contextoFallo = t => `Ha fallado ${QUE_FALLO[t.tipo] || "un trabajo"} de «${t.tema.split("/").at(-1)}».`;
+const contextoFallo = t => `Ha fallado ${QUE_FALLO[t.tipo] || "un trabajo"} de «${String(t.tema || "").split("/").at(-1)}».`;
 document.addEventListener("click", e => {
   if (!e.target.closest(".reintentar")) return;
   const conTeclado = e.detail === 0;

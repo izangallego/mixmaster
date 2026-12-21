@@ -13,7 +13,8 @@
   const miles = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".");  // 3.000 (toLocaleString da «3000»)
 
   // captura: { blob, url, deBorrador } o null
-  const B = { abierta: false, enviando: false, captura: null, datos: null, volverA: null };
+  // auto: texto que puso la app sola (qué falló); si sigue igual, no cuenta como escrito por el usuario
+  const B = { abierta: false, enviando: false, captura: null, datos: null, volverA: null, auto: "" };
 
   function montar() {
     const velo = document.createElement("div");
@@ -82,6 +83,7 @@
     velo.querySelectorAll("[data-cerrar]").forEach(b => (b.onclick = cerrar));
     form.addEventListener("submit", e => { e.preventDefault(); enviar(); });
     q("#buzon-texto").addEventListener("input", contar);
+    velo.querySelectorAll("input[name=tipo]").forEach(r => r.addEventListener("change", ponerTitulo));
     q("#buzon-registro").onchange = () => (q("#buzon-ver-registro").hidden = !q("#buzon-registro").checked);
     q("#buzon-escribirme").onchange = () => {
       const si = q("#buzon-escribirme").checked;
@@ -187,6 +189,8 @@
 
   function vaciar() {
     q("#buzon form").reset();
+    B.auto = "";
+    ponerTitulo();
     quitarCaptura();
     q("#buzon-ver-registro").hidden = true;
     q("#buzon-email-campo").hidden = true;
@@ -202,14 +206,16 @@
     if (!B.abierta) B.volverA = document.activeElement;
     B.abierta = true;
     velo.hidden = false;
-    const esError = op.tipo === "Error";
-    q("#buzon-titulo").textContent = esError ? "Informar de un error" : "Sugerencias y errores";
-    if (op.tipo) {
-      const radio = q(`#buzon input[name=tipo][value="${op.tipo}"]`);
-      if (radio) radio.checked = true;
+    const t = q("#buzon-texto");
+    // lo que no escribió el usuario (vacío o solo el texto automático) se vuelve a preparar según cómo se abre
+    if (!t.value.trim() || t.value === B.auto) {
+      t.value = "";
+      B.auto = "";
+      if (!op.tipo) aplicar({ tipo: "Sugerencia", registro: false });
+      contar();
     }
-    if (op.registro) { q("#buzon-registro").checked = true; q("#buzon-ver-registro").hidden = false; }
-    (esError ? q("#buzon-texto") : q("#buzon input[name=tipo]:checked")).focus();
+    aplicar(op);
+    (op.tipo === "Error" ? t : q("#buzon input[name=tipo]:checked")).focus();
     let d = null;
     try {
       const r = await fetch("/api/buzon");
@@ -240,9 +246,31 @@
         await fetch("/api/buzon/borrador", { method: "DELETE" }).catch(() => {});
         vaciar();
         if (B.datos?.email) q("#buzon-email").value = B.datos.email;
+        aplicar(op);
+        ponerContexto(op.contexto);
+        q("#buzon-texto").focus();
       };
     }
+    aplicar(op);  // «Informar de un error» manda aunque se haya recuperado un envío sin mandar
     ponerContexto(op.contexto);
+  }
+
+  // Marca el tipo y el registro pedidos (si se piden) y pone el título que toca.
+  function aplicar(op) {
+    if (op.tipo) {
+      const radio = q(`#buzon input[name=tipo][value="${op.tipo}"]`);
+      if (radio) radio.checked = true;
+    }
+    if (op.registro !== undefined) {
+      q("#buzon-registro").checked = !!op.registro;
+      q("#buzon-ver-registro").hidden = !op.registro;
+    }
+    ponerTitulo();
+  }
+
+  function ponerTitulo() {
+    const error = q("#buzon input[name=tipo]:checked")?.value === "Error";
+    q("#buzon-titulo").textContent = error ? "Informar de un error" : "Sugerencias y errores";
   }
 
   // Qué falló, al principio del mensaje, para que solo haga falta añadir qué se estaba haciendo.
@@ -251,6 +279,7 @@
     const t = q("#buzon-texto");
     if (!contexto || t.value.trim()) return;
     t.value = String(contexto).slice(0, MAX - 200) + "\n\n";
+    B.auto = t.value;
     contar();
     if (document.activeElement === t) t.setSelectionRange(t.value.length, t.value.length);
   }
@@ -259,7 +288,9 @@
     if (B.enviando) return;  // que no se cierre a mitad de envío
     q("#buzon").hidden = true;
     B.abierta = false;
-    if (B.volverA && B.volverA.isConnected) B.volverA.focus();
+    // si el botón que lo abrió ya no se ve (aviso cerrado, trabajo repintado), el foco va al botón del menú
+    const volver = B.volverA && B.volverA.isConnected && B.volverA.offsetParent !== null ? B.volverA : q(".buzon-boton-error");
+    volver?.focus();
   }
 
   async function enviar() {
