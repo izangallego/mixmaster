@@ -32,7 +32,7 @@ from pydantic import BaseModel
 
 import marca  # nombre visible y logo en un solo sitio
 
-VERSION = "0.9.0"
+VERSION = "0.9.1"
 # CONGELADA = empaquetada con PyInstaller (instalador para otros PCs, sin Python ni repo)
 CONGELADA = getattr(sys, "frozen", False)
 if CONGELADA:
@@ -699,6 +699,8 @@ def _url(s):
 
 MODELOS_SEPARAR = {"completo": "Completa: voz, batería, bajo y melodías", "voz": "Solo voz + instrumental",
                    "completo6": "Completa + guitarra y piano"}
+CALIDADES_SEPARAR = {"rapida": "Rápida (1-2 min por canción)",
+                     "maxima": "Máxima en la voz (lenta: ~5 veces lo que dura la canción)"}
 
 
 def separar_disponible():
@@ -719,7 +721,7 @@ def separadas():
                         key=lambda x: -x.stat().st_mtime):
             resultados.append({"nombre": d.name, "carpeta": rel(d), "fecha": d.stat().st_mtime,
                                "wavs": [info_wav(w) for w in sorted(d.glob("*.wav"))]})
-    return {"disponible": separar_disponible(), "modelos": MODELOS_SEPARAR,
+    return {"disponible": separar_disponible(), "modelos": MODELOS_SEPARAR, "calidades": CALIDADES_SEPARAR,
             "originales": [info_wav(w) for w in sorted(orig.glob("*.wav"), key=lambda x: -x.stat().st_mtime)] if orig.is_dir() else [],
             "resultados": resultados}
 
@@ -727,6 +729,7 @@ def separadas():
 class Separar(BaseModel):
     ruta: str
     modelo: str = "completo"
+    calidad: str = "rapida"
 
 
 @app.post("/api/separar")
@@ -735,6 +738,8 @@ def separar(s: Separar):
         raise HTTPException(400, "La separación de pistas no está instalada en este equipo")
     if s.modelo not in MODELOS_SEPARAR:
         raise HTTPException(400, "Modelo no válido")
+    if s.calidad not in CALIDADES_SEPARAR:
+        raise HTTPException(400, "Calidad no válida")
     origen = dentro_de_raiz(s.ruta)
     if not origen.is_file() or origen.suffix.lower() != ".wav":
         raise HTTPException(400, "No encuentro la canción")
@@ -742,7 +747,8 @@ def separar(s: Separar):
     salida = ruta_libre(base, nombre_seguro(origen.stem))
     modelos = DATOS / "modelos"
     modelos.mkdir(parents=True, exist_ok=True)
-    cmd = [*PY, str(SCRIPTS / "separar_pistas.py"), str(origen), "--salida", str(salida), "--modo", s.modelo]
+    cmd = [*PY, str(SCRIPTS / "separar_pistas.py"), str(origen), "--salida", str(salida), "--modo", s.modelo,
+           "--calidad", s.calidad]
     return lanzar("separar", rel(salida), cmd, al_terminar=lambda: {"carpeta": rel(salida)},
                   env_extra={"TORCH_HOME": str(modelos)})
 

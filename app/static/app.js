@@ -1501,14 +1501,15 @@ async function vistaSeparar() {
   const enCurso = [...vigilados.values()].map(v => v.t).filter(x => x.tipo === "separar" && x.estado === "en curso");
   vigente(gen), vista.innerHTML = `
     <div class="cabecera"><h1>Separar pistas</h1></div>
-    <p class="tenue intro">Saca la voz, la batería, el bajo y las melodías de cualquier canción: para samplear, hacer un remix, practicar o estudiar cómo está mezclado un tema que te gusta. Se hace en tu ordenador con los mismos modelos que usan las mejores herramientas (BS-RoFormer para la voz y Demucs para el resto). Según el ordenador tarda entre 5 y 15 minutos por canción; la primera vez descarga los modelos (~1 GB).</p>
+    <p class="tenue intro">Saca la voz, la batería, el bajo y las melodías de cualquier canción: para samplear, hacer un remix, practicar o estudiar cómo está mezclado un tema que te gusta. Se hace en tu ordenador. En calidad rápida tarda 1-2 minutos por canción (menos con tarjeta gráfica); la primera vez descarga el modelo (~80 MB).</p>
     ${!d.disponible ? `<div class="panel alerta">${listaVeredicto([["mal", `La separación de pistas no está instalada en este equipo. Actualiza ${APP()} a la última versión.`]])}</div>` : ""}
     ${panelAnadir("Separadas", "1. Añade la canción", "Un archivo o un enlace (YouTube, SoundCloud…). Con un WAV o FLAC sale mejor que con un enlace, que llega comprimido.")}
     ${d.originales.length ? `<div class="panel">
       <h2>2. Elige la canción y sepárala</h2>
       <div class="fila" style="margin:10px 0">
         <label>Modo<select id="sep-modelo">${Object.entries(d.modelos).map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select></label>
-        <span class="tenue" style="align-self:flex-end">La voz se saca con BS-RoFormer (el modelo de las mejores herramientas) y el resto con Demucs. Todas incluyen también la pista «instrumental».</span>
+        <label>Calidad<select id="sep-calidad">${Object.entries(d.calidades || { rapida: "Rápida" }).map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select></label>
+        <span class="tenue" style="align-self:flex-end">Rápida: todo con Demucs de una pasada. Máxima: la voz con BS-RoFormer (el modelo de las mejores herramientas, más limpio pero mucho más lento sin tarjeta gráfica; la primera vez descarga ~640 MB). Todas incluyen también la pista «instrumental».</span>
       </div>
       <table>${d.originales.slice(0, 12).map(o => `<tr><td>${esc(sinWav(o.nombre))}</td><td class="n">${duracion(o.duracion)}</td>
         <td><audio controls preload="none" src="${archivoUrl(o.ruta)}" style="height:30px"></audio></td>
@@ -1529,7 +1530,7 @@ async function vistaSeparar() {
   activarAnadir(vista, vistaSeparar);
   vista.querySelectorAll("[data-sep]").forEach(b => accion(b, async () => {
     try {
-      const t = await api("/api/separar", { method: "POST", body: { ruta: b.dataset.sep, modelo: $("#sep-modelo").value } });
+      const t = await api("/api/separar", { method: "POST", body: { ruta: b.dataset.sep, modelo: $("#sep-modelo").value, calidad: $("#sep-calidad")?.value || "rapida" } });
       vigilar(t, () => { if (location.hash.startsWith("#/separar")) vistaSeparar(); });
       await vistaSeparar();
     } catch (e) { aviso(e.message, true); }
