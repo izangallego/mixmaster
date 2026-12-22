@@ -1229,7 +1229,7 @@ function vistaAjustes() {
     </div>`;
   accion($("#buscar-act"), async () => {
     const d = await comprobarActualizacion(true);
-    if (d.error) aviso(d.error, true);
+    if (d.error) aviso(d.error, true, d.descarga ? { texto: "Descargar", fn: () => window.open(d.descarga, "_blank") } : null);
     else if (!d.disponible) aviso(`Ya tienes la última versión (${d.actual})`);
     else aviso("Hay una versión nueva: mira el aviso del menú de la izquierda", "info");
   }, "Buscando…");
@@ -1690,7 +1690,12 @@ async function actualizarYa() {
   paso();
 }
 
-setTimeout(() => comprobarActualizacion(), 2500);
+// Al abrir la app; si falla, reintenta a los 5 minutos. Con la app abierta vuelve a mirar cada 3 horas.
+async function vigilarActualizacion() {
+  const d = await comprobarActualizacion();
+  if (!d.disponible) setTimeout(vigilarActualizacion, d.error ? 5 * 60e3 : 3 * 3600e3);
+}
+setTimeout(vigilarActualizacion, 2500);
 
 // ------------------------------------------------------------ cuenta y nube
 
