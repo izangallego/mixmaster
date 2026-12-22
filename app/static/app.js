@@ -1229,7 +1229,7 @@ function vistaAjustes() {
     </div>`;
   accion($("#buscar-act"), async () => {
     const d = await comprobarActualizacion(true);
-    if (d.error) aviso(d.error, true);
+    if (d.error) aviso(d.error, true, d.descarga ? { texto: "Descargar", fn: () => window.open(d.descarga, "_blank") } : null);
     else if (!d.disponible) aviso(`Ya tienes la última versión (${d.actual})`);
     else aviso("Hay una versión nueva: mira el aviso del menú de la izquierda", "info");
   }, "Buscando…");

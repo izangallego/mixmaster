@@ -178,5 +178,6 @@ jobs:
         run: |
           V=${{ needs.version.outputs.version }}
           ls -l instaladores
-          NOTAS=$(git log -1 --format=%B | sed '/^Co-Authored-By/d;/^Claude-Session/d')
-          gh release create "v$V" instaladores/* --repo "$GITHUB_REPOSITORY" --title "$NOMBRE $V" --notes "$NOTAS"
+          export NOTAS=$(git log -1 --format=%B | sed '/^Co-Authored-By/d;/^Claude-Session/d')
+          python3 empaquetar/ficha.py instaladores "$V" version.json  # la app la lee para saber si hay versión nueva
+          gh release create "v$V" instaladores/* version.json --repo "$GITHUB_REPOSITORY" --title "$NOMBRE $V" --notes "$NOTAS"

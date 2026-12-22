@@ -32,7 +32,7 @@ from pydantic import BaseModel
 
 import marca  # nombre visible y logo en un solo sitio
 
-VERSION = "0.10.0"
+VERSION = "0.10.1"
 # CONGELADA = empaquetada con PyInstaller (instalador para otros PCs, sin Python ni repo)
 CONGELADA = getattr(sys, "frozen", False)
 if CONGELADA:
