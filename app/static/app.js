@@ -1690,7 +1690,12 @@ async function actualizarYa() {
   paso();
 }
 
-setTimeout(() => comprobarActualizacion(), 2500);
+// Al abrir la app; si falla, reintenta a los 5 minutos. Con la app abierta vuelve a mirar cada 3 horas.
+async function vigilarActualizacion() {
+  const d = await comprobarActualizacion();
+  if (!d.disponible) setTimeout(vigilarActualizacion, d.error ? 5 * 60e3 : 3 * 3600e3);
+}
+setTimeout(vigilarActualizacion, 2500);
 
 // ------------------------------------------------------------ cuenta y nube
 

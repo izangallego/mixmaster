@@ -164,7 +164,9 @@ jobs:
 
   publicar:
     needs: [version, mac, windows]
-    if: github.event_name != 'pull_request'
+    # Si GitHub no tiene un Mac libre (trabajo cancelado), se publica con lo que hay; al relanzar
+    # ese trabajo se añade su instalador. Si una prueba falla de verdad, no se publica nada.
+    if: always() && github.event_name != 'pull_request' && needs.windows.result == 'success' && needs.mac.result != 'failure'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -180,4 +182,12 @@ jobs:
           ls -l instaladores
           export NOTAS=$(git log -1 --format=%B | sed '/^Co-Authored-By/d;/^Claude-Session/d')
           python3 empaquetar/ficha.py instaladores "$V" version.json  # la app la lee para saber si hay versión nueva
+          if gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            YA=$(gh release view "v$V" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+            for F in instaladores/*; do
+              grep -qxF "$(basename "$F")" <<< "$YA" || gh release upload "v$V" "$F" --repo "$GITHUB_REPOSITORY"
+            done
+            gh release upload "v$V" version.json --clobber --repo "$GITHUB_REPOSITORY"
+            exit 0
+          fi
           gh release create "v$V" instaladores/* version.json --repo "$GITHUB_REPOSITORY" --title "$NOMBRE $V" --notes "$NOTAS"

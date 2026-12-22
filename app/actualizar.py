@@ -125,7 +125,8 @@ def comprobar(version_actual: str, forzar=False):
         datos["error"] = "No se pudo comprobar. Revisa la conexión a internet y vuelve a intentarlo."
     except Exception as e:
         datos["error"] = f"No se pudo comprobar: {e}"
-    _cache.update(t=time.time(), datos=datos)
+    if "error" not in datos:  # un fallo no se recuerda: la próxima vez se vuelve a mirar
+        _cache.update(t=time.time(), datos=datos)
     return datos
 
 
