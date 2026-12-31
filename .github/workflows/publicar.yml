@@ -104,7 +104,7 @@ jobs:
         with:
           name: MixMaster-Mac-${{ matrix.arq }}
           path: MixMaster-Mac-${{ matrix.arq }}.dmg
-          retention-days: 30
+          retention-days: 1  # solo sirven para pasar los instaladores al trabajo publicar de esta misma ejecución; lo que se guarda está en Releases (ENC-224)
 
   windows:
     needs: version
@@ -160,12 +160,13 @@ jobs:
         with:
           name: MixMaster-Windows
           path: dist/MixMaster-Instalador-*.exe
-          retention-days: 30
+          retention-days: 1  # solo sirven para pasar los instaladores al trabajo publicar de esta misma ejecución; lo que se guarda está en Releases (ENC-224)
 
   publicar:
     needs: [version, mac, windows]
     # Si GitHub no tiene un Mac libre (trabajo cancelado), se publica con lo que hay; al relanzar
-    # ese trabajo se añade su instalador. Si una prueba falla de verdad, no se publica nada.
+    # ese trabajo se añade su instalador (relanzarlo antes de 1 día: después caducan los artefactos de los
+    # otros trabajos y version.json se rehace sin ellos). Si una prueba falla de verdad, no se publica nada.
     if: always() && github.event_name != 'pull_request' && needs.windows.result == 'success' && needs.mac.result != 'failure'
     runs-on: ubuntu-latest
     steps:
